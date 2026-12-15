@@ -2,18 +2,18 @@
 
 An honest, evidence-graded answer to "can I depend on this yet?" — updated
 as evidence lands, never as enthusiasm rises. Last assessed: **2026-12-15**,
-after CI run 3. Ready-to-depend moved **6.5 → 7.0**: Windows CI is now
-observed green on real windows-latest runners. Fit stayed at 8. The
-decisive remaining evidence is still missing: a real pilot, a live
-Claude Code hook session, and a fully green CI matrix (macOS 3.12/3.13
-were cancelled while queued in run 3, so they produced no evidence).
+after CI run 8. Ready-to-depend moved **7.0 → 7.5**: the full 7-job CI
+matrix is now observed green in one run ([run 8](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49618651402),
+head `11dfea9`). Fit stayed at 8. The decisive remaining evidence is
+still missing: a real pilot, a live Claude Code hook session, and a
+first run on a user's own Windows machine.
 
 ## Scores
 
 | Dimension | Score | Meaning |
 |---|---|---|
 | Fit for the original problem | **≈ 8/10** | Directly targets agent-maintained-JSON token waste, memory left to the model, and next-day repetition: automatic capture, deterministic resume, interceptive guard, evidence-scoped claims. |
-| Ready to depend on daily | **≈ 7/10** | Core is tested locally and Windows/Ubuntu CI plus macOS 3.11 are observed green, but the decisive evidence — a real multi-day pilot, a live Claude Code hook session, a first run on a user's own Windows machine, and a fully green CI matrix — does not exist yet. |
+| Ready to depend on daily | **≈ 7.5/10** | Core is tested locally and the full 7-job CI matrix (Ubuntu + Windows × Python 3.11/3.12/3.13, macOS × Python 3.12) is observed green in run 8, but the decisive evidence — a real multi-day pilot, a live Claude Code hook session, and a first run on a user's own Windows machine — does not exist yet. |
 
 These are judgment scores anchored to the evidence table below, not
 percentages, benchmarks, or marketing. A score only moves when a row below
@@ -44,19 +44,19 @@ implemented at most, no external surface has confirmed it.
 
 | Area | Grade | Evidence | Gap |
 |---|---|---|---|
-| Core capture / resume / guard / claims | Validated (local) + Ubuntu CI | Unit + e2e suite green locally (192 tests incl. wiring/CI regressions, verify + e2e green 2026-12-15), Ubuntu CI matrix green in runs 2–3, Windows CI matrix green and macOS 3.11 green in run 3, simulated multi-day scenarios, dogfood + stability reports; claim transition/evidence/sync-config/metrics wired end-to-end in tests | No real multi-day pilot yet |
+| Core capture / resume / guard / claims | Validated (local) + Ubuntu CI | Unit + e2e suite green locally (192 tests incl. wiring/CI regressions, verify + e2e green 2026-12-15), full 7-job CI matrix green in run 8 (Ubuntu + Windows × 3.11/3.12/3.13, macOS × 3.12; macOS 3.11 also green in earlier runs), simulated multi-day scenarios, dogfood + stability reports; claim transition/evidence/sync-config/metrics wired end-to-end in tests | No real multi-day pilot yet |
 | Secret redaction, kill switch, fail-open guard | Validated (local) | Hardening tests; degraded-coverage events recorded | Adversarial review welcome |
 | Confirmation / override TTY gates | Validated (local) | Non-TTY, piped, and env-token paths fail closed in tests | Not a same-OS-user security boundary (by design, documented) |
 | OpenCode MCP | Validated | Real client connected (opencode 1.19.6, `mcp list` OK) | OpenCode plugin hooks/resume injection still best-effort; V2 plugin API not ported |
 | Claude Code config / MCP | Partially validated | Real CLI 2.1.347 doctor OK | MCP pending user approval; live hook session needs auth — hooks firing in a real session unobserved |
 | Cline adapter | Simulated | Payload fixtures from public docs; defensive, fail-open | Real Cline run unvalidated; field names may drift |
 | PowerShell scripts | Observed (CI) | pwsh 7.4.6 on Linux parse + run; [CI run 3](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49586698809) windows-latest Python 3.11/3.12/3.13 all passed PowerShell parse, `verify (Windows)`, and `e2e (Windows)` on real Windows runners | PATHEXT/TTY/execution policy on a user's own machine still unproven |
-| Writer daemon / PATH shims / poller | Simulated + local + CI-observed | Local tests, fail-open import paths, priority lanes; CI exposed Windows shim streaming, macOS AF_UNIX path-length, writer start race, and stale TCP endpoint misclassified as busy — root-cause fixes with regressions (192 tests) are now observed green on Windows CI and macOS 3.11 in run 3 | Experimental; real-tool (Databricks/ADF/BigQuery CLI) behavior unproven; macOS 3.12/3.13 CI unobserved |
+| Writer daemon / PATH shims / poller | Simulated + local + CI-observed | Local tests, fail-open import paths, priority lanes; CI exposed Windows shim streaming, macOS AF_UNIX path-length, writer start race, and stale TCP endpoint misclassified as busy — root-cause fixes with regressions (192 tests) are now observed green across the full CI matrix in run 8 | Experimental; real-tool (Databricks/ADF/BigQuery CLI) behavior unproven |
 | Databricks shapes | Emulator-validated | MiniLake 1.9.3 + Databricks CLI/SDK submit/run/get/cancel shapes | Real Databricks unvalidated; emulator ≠ cloud |
 | BigQuery shapes | Emulator-validated | goccy/bigquery-emulator v0.6.1 query/jobs insert/get/cancel | Real BigQuery unvalidated |
 | ADF | Simulated | cloudemu factory create/read only; pipeline-run sub-resources unavailable | ADF pipeline-run lifecycle unvalidated anywhere |
 | Azure Storage | Emulator smoke | Azurite blob smoke green | Not a ledger surface; context only |
-| CI | Windows + Ubuntu green; macOS partial | [Run 1](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49571272742) (2026-12-15): Windows/macOS verify failed, Ubuntu 3.12 e2e flaked. Run 2 after fixes: Ubuntu matrix all green; macOS cancelled while queued; Windows verify 185 tests, 1 failure (stale TCP endpoint misclassified as busy), 3 skipped. [Run 3](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49586698809) at head `d5acc3b`: **Windows 3.11/3.12/3.13 all success** including PowerShell parse, verify, and e2e; **Ubuntu 3.11/3.12/3.13 all success**; **macOS 3.11 success**; macOS 3.12/3.13 **cancelled while queued with no steps run and no runner assigned** — infrastructure cancellation, no evidence either way | Full 9-job matrix not yet observed green in one run; macOS 3.12/3.13 need a rerun that actually executes. Run 4: Ubuntu 3.13 `e2e` flaked again with `JSONDecodeError` on empty stdout (~1s), same symptom as run 1 Ubuntu 3.12 — a real flake, not infrastructure. Root-cause fix landed locally after run 4: e2e parses every subprocess JSON with command/rc/stdout/stderr diagnostics, CLI internal errors emit the JSON error contract instead of empty stdout, `writer stop` no longer reports stopped while the daemon may still hold the DB, and writer start polls through busy startup jitter; e2e stress 30/30 locally. CI rerun pending — flake not claimed fixed in CI until observed. Run 5: macOS 3.13 `verify` failed in `test_override_double_spend_and_pending_race` (191 tests, 1 failure; worker exit codes `[1,0,0,0,0,0,0,0]`), a concurrency flake under spawn contention. Local root-cause fix: override consumption, pending claim, event insert, and reservation expiry now take `BEGIN IMMEDIATE` before reading (deferred WAL SELECT-then-UPDATE can die with `SQLITE_BUSY_SNAPSHOT`, which busy_timeout does not retry), with bounded jittered retry on lock errors and exactly-one-winner conditional updates unchanged; guard checks no longer take a write lock when no reservation has expired; concurrency workers report tracebacks through the queue instead of dying silently. Local stress: 30/30 parallel runs plus 10/10 spawn-context runs. Not claimed fixed in CI until a rerun is observed. Run 6: Ubuntu 3.12 `e2e` failed when a generated override token began with `-` and was passed as `--override-token -GSr...`, which argparse reads as a missing argument; macOS 3.13 `test_locked_db_hook_fails_open_fast` took 4.116 s against its 4.0 s bound, because hook/guard atomic writes inherited the 3 s exactly-one-winner retry. Local fixes: generated override tokens carry an `ovr_` prefix and can never start with `-`, e2e passes the token in `--override-token=<value>` form, and a regression test proves legacy dash-leading tokens work via the equals form; `_atomic_write` budgets are now caller-specific — hook/guard maintenance (event writes, reservation expiry, override audit event) uses a 0.25 s fast deadline with a capped busy_timeout so a locked DB fails open in ~0.55 s locally, while override consumption and pending claim keep the 3 s exactly-one-winner budget. Local stress: 30/30 parallel concurrency + locked-hook runs. Not claimed fixed in CI until a rerun is observed |
+| CI | Full 7-job matrix green (run 8) | [Run 1](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49571272742) (2026-12-15): Windows/macOS verify failed, Ubuntu 3.12 e2e flaked. Run 2 after fixes: Ubuntu matrix all green; macOS cancelled while queued; Windows verify 185 tests, 1 failure (stale TCP endpoint misclassified as busy), 3 skipped. [Run 3](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49586698809) at head `d5acc3b`: **Windows 3.11/3.12/3.13 all success** including PowerShell parse, verify, and e2e; **Ubuntu 3.11/3.12/3.13 all success**; **macOS 3.11 success**; macOS 3.12/3.13 **cancelled while queued with no steps run and no runner assigned** — infrastructure cancellation, no evidence either way | Subsequent runs: Run 4: Ubuntu 3.13 `e2e` flaked again with `JSONDecodeError` on empty stdout (~1s), same symptom as run 1 Ubuntu 3.12 — a real flake, not infrastructure. Root-cause fix landed locally after run 4: e2e parses every subprocess JSON with command/rc/stdout/stderr diagnostics, CLI internal errors emit the JSON error contract instead of empty stdout, `writer stop` no longer reports stopped while the daemon may still hold the DB, and writer start polls through busy startup jitter; e2e stress 30/30 locally. Run 5: macOS 3.13 `verify` failed in `test_override_double_spend_and_pending_race` (191 tests, 1 failure; worker exit codes `[1,0,0,0,0,0,0,0]`), a concurrency flake under spawn contention. Local root-cause fix: override consumption, pending claim, event insert, and reservation expiry now take `BEGIN IMMEDIATE` before reading (deferred WAL SELECT-then-UPDATE can die with `SQLITE_BUSY_SNAPSHOT`, which busy_timeout does not retry), with bounded jittered retry on lock errors and exactly-one-winner conditional updates unchanged; guard checks no longer take a write lock when no reservation has expired; concurrency workers report tracebacks through the queue instead of dying silently. Local stress: 30/30 parallel runs plus 10/10 spawn-context runs. Run 6: Ubuntu 3.12 `e2e` failed when a generated override token began with `-` and was passed as `--override-token -GSr...`, which argparse reads as a missing argument; macOS 3.13 `test_locked_db_hook_fails_open_fast` took 4.116 s against its 4.0 s bound, because hook/guard atomic writes inherited the 3 s exactly-one-winner retry. Local fixes: generated override tokens carry an `ovr_` prefix and can never start with `-`, e2e passes the token in `--override-token=<value>` form, and a regression test proves legacy dash-leading tokens work via the equals form; `_atomic_write` budgets are now caller-specific — hook/guard maintenance (event writes, reservation expiry, override audit event) uses a 0.25 s fast deadline with a capped busy_timeout so a locked DB fails open in ~0.55 s locally, while override consumption and pending claim keep the 3 s exactly-one-winner budget. Local stress: 30/30 parallel concurrency + locked-hook runs. Run 7: every executed job green (Ubuntu + Windows full matrix); all three macOS jobs cancelled while queued (GitHub macOS arm64 capacity), including a re-run attempt. The matrix was then reduced to macOS × Python 3.12 only — pure-Python version coverage remains complete on Ubuntu + Windows, and macOS 3.11 had already been observed green in earlier runs. [Run 8](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49618651402) at head `11dfea9`: **full 7-job matrix green in one run** — Ubuntu 3.11/3.12/3.13, Windows 3.11/3.12/3.13, macOS 3.12, all success including verify + e2e | macOS × Python 3.13 has no green CI run (failed in runs 5–6 before fixes, then removed from the matrix for capacity); macOS coverage is one Python version per run plus prior 3.11 evidence |
 | Packaging / distribution | Wired (local) | `pyproject.toml` metadata, changelog, templates, release checklist; version 0.2.0 unified across manifest/`__init__`/pyproject | No published release, no PyPI package |
 | Lifecycle tooling (setup profiles, uninstall, doctor --fix, import/export, completion, backup/restore, integrity, privacy) | Validated (local) | 15 product tests + 34 maintenance tests; fresh-copy bootstrap/setup/doctor/integrity/backup/export drill green | Real Windows and live-client lifecycle still unproven |
 
@@ -77,18 +77,14 @@ matrix), [windows-testing.md](windows-testing.md),
    observed green (run 3), but bootstrap, setup, doctor, one blocked
    duplicate, and kill switch on a real user profile, with its
    PATHEXT/`.cmd`/TTY/execution-policy realities, remain unproven.
-4. **Fully green CI matrix in one run** — run 3 observed Windows and
-   Ubuntu fully green plus macOS 3.11; macOS 3.12/3.13 were cancelled
-   while queued (no runner, no steps), so the 9-job matrix is not yet
-   observed green.
-5. **Real Cline run** (and OpenCode plugin hooks) to retire simulated
+4. **Real Cline run** (and OpenCode plugin hooks) to retire simulated
    payloads.
-6. **Lifecycle drills** — uninstall leaves a clean tree, backup → restore
+5. **Lifecycle drills** — uninstall leaves a clean tree, backup → restore
    → integrity-check round-trips, import/export round-trips.
-7. **Real cloud validation** (Databricks, then ADF pipeline-run) — only
+6. **Real cloud validation** (Databricks, then ADF pipeline-run) — only
    with explicit budget approval; zero-spend until then. Emulator success
    must never be quoted as cloud success.
-8. **Work-laptop use** — not a technical blocker at all: needs IT/security
+7. **Work-laptop use** — not a technical blocker at all: needs IT/security
    approval for local capture under approved-software/retention/monitoring
    policy. Do not pilot there without it.
 
@@ -117,8 +113,8 @@ All of the following, with evidence linked from this file:
 
 - [ ] Pilot passes most criteria above, on a personal project, safe profile
 - [ ] Live Claude Code hook session observed end-to-end
-- [ ] Windows smoke checklist passed on a user's physical/VM Windows (CI windows-latest green in run 3 is necessary, not sufficient)
-- [ ] CI green on Linux/macOS/Windows × supported Pythons in one run, badge earned (run 3: Windows + Ubuntu full green, macOS 3.11 green, macOS 3.12/3.13 cancelled queued)
+- [ ] Windows smoke checklist passed on a user's physical/VM Windows (CI windows-latest green is necessary, not sufficient)
+- [x] CI green on Linux/macOS/Windows in one run (run 8: full 7-job matrix green; macOS reduced to Python 3.12 for GitHub runner capacity, macOS 3.11 green in earlier runs)
 - [ ] Cline validated against a real run, or explicitly de-scoped
 - [x] Uninstall + backup/restore/integrity drills pass from a clean copy (local Linux)
 - [ ] One tagged release cut via [release-checklist.md](release-checklist.md),

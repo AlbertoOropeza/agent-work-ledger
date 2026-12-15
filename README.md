@@ -14,9 +14,9 @@ exact repeats before they burn tokens, time, or cloud spend again.
 > means unknown.
 
 **Status: alpha, honest scorecard included.** Fit for the original problem
-≈ **8/10**; ready to depend on daily ≈ **7/10** (Windows CI observed
-green in [run 3](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49586698809);
-full matrix not yet green — macOS 3.12/3.13 cancelled while queued) — see
+≈ **8/10**; ready to depend on daily ≈ **7.5/10** (full 7-job CI
+matrix observed green in [run 8](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49618651402):
+Ubuntu + Windows × Python 3.11/3.12/3.13, macOS × Python 3.12) — see
 [docs/readiness.md](docs/readiness.md) for what is validated,
 what is only simulated, and what would earn a 9. No LLM consolidator in the
 core, no network egress by default, Python ≥ 3.11, standard library only,
@@ -233,10 +233,10 @@ check `ledger --help`.
 - Writer, shims, and poller are experimental; no Databricks/ADF profile is
   declared correct before real-environment validation. Emulator results are
   not cloud results.
-- Cline payloads are simulated. Windows and Ubuntu CI are observed
-  green and macOS 3.11 is green, but the full 9-job matrix is not yet
-  observed green in one run (macOS 3.12/3.13 cancelled while queued),
-  and no user's own Windows machine has run it yet.
+- Cline payloads are simulated. The full 7-job CI matrix is observed
+  green in one run (macOS reduced to Python 3.12 because of GitHub
+  macOS runner capacity; macOS 3.11 was green in earlier runs), but no
+  user's own Windows machine has run it yet.
   Full matrix: [docs/readiness.md](docs/readiness.md).
 - TTY gates stop routine self-confirmation, not a same-user attacker.
 - It cannot prove a negative: unknown identity means unknown.
