@@ -208,12 +208,10 @@ GUARD_CASES = [
     ("probable duplicate (missing path)", "probable",
      "pytest -q tests/test_missing.py", "pytest -q tests/test_missing.py",
      True, 1, "file not found"),
-    # Known limitations, labelled as duplicates on purpose: these currently
-    # miss and must show up as false negatives, not be relabelled away.
-    ("bigquery flag reorder (known miss)", "bigquery", None,
+    ("bigquery flag reorder", "bigquery", None,
      'bq query --use_legacy_sql=false --nosync "SELECT count(*) FROM orders"',
      True, 0, ""),
-    ("databricks --json key reorder (known miss)", "databricks",
+    ("databricks --json key reorder", "databricks",
      _DATABRICKS_JSON,
      "databricks jobs submit --json '{\"tasks\":[],\"name\":\"orders\"}'",
      True, 0, '{"run_id": 789}'),

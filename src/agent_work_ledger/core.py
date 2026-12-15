@@ -1287,6 +1287,13 @@ class Ledger:
             probable = by_confidence.get("probable", 0)
             if probable:
                 downgrades = {"probable_identity": probable}
+        blocks = count(
+            "SELECT COUNT(*) FROM events WHERE event_type='guard_block'")
+        overrides_consumed = count(
+            "SELECT COUNT(*) FROM events WHERE event_type='guard_override'")
+        claims_by_status = {r[0]: r[1] for r in self.conn.execute(
+            "SELECT v.status, COUNT(*) FROM claims c JOIN claim_versions v"
+            " ON v.claim_version_id=c.current_version_id GROUP BY v.status")}
         return {
             "identity_coverage": {
                 "total_experiments": total_exp,
@@ -1294,9 +1301,11 @@ class Ledger:
                 "exact_ratio": (by_confidence.get("exact", 0) / total_exp
                                 if total_exp else None)},
             "guard": {
-                "blocks": count("SELECT COUNT(*) FROM events WHERE event_type='guard_block'"),
+                "blocks": blocks,
                 "warnings": count("SELECT COUNT(*) FROM events WHERE event_type='guard_warn'"),
-                "overrides_consumed": count("SELECT COUNT(*) FROM events WHERE event_type='guard_override'"),
+                "overrides_consumed": overrides_consumed,
+                "override_rate": (overrides_consumed / blocks
+                                  if blocks else None),
                 "overrides_issued": count("SELECT COUNT(*) FROM overrides"),
                 "degraded_coverage": count("SELECT COUNT(*) FROM events WHERE event_type='degraded_coverage'")},
             "poller": {
@@ -1307,9 +1316,8 @@ class Ledger:
                 "experiments_with_poller_error": count("SELECT COUNT(*) FROM experiments WHERE poller_error IS NOT NULL"),
                 "unvalidated_profiles": True},
             "downgrade_reasons": downgrades,
-            "claims_by_status": {r[0]: r[1] for r in self.conn.execute(
-                "SELECT v.status, COUNT(*) FROM claims c JOIN claim_versions v"
-                " ON v.claim_version_id=c.current_version_id GROUP BY v.status")},
+            "claims_by_status": claims_by_status,
+            "stale_claims": claims_by_status.get("stale", 0),
         }
 
     def poller_update_experiment(self, experiment_id: str,

@@ -2,7 +2,9 @@
 
 An honest, evidence-graded answer to "can I depend on this yet?" — updated
 as evidence lands, never as enthusiasm rises. Last assessed: **2026-12-15**,
-before the current distribution/lifecycle overhaul.
+after the distribution/lifecycle overhaul and wiring review. Scores did
+not move: local wiring evidence improved, decisive real-world evidence
+(pilot, live Claude Code, real Windows, green CI) still does not exist.
 
 ## Scores
 
@@ -18,18 +20,29 @@ not listed as validated is not claimed.
 
 ## Evidence grades
 
-- **Validated** — exercised against the real thing (real client, real
-  emulator binary, real OS), result observed.
-- **Simulated** — fixtures/fakes modeled on public documentation; proves
-  our code handles the shape we *believe* exists.
-- **Unvalidated** — designed and unit-tested at most; no external surface
-  has confirmed it.
+Three different claims are often conflated; this scorecard keeps them apart:
+
+- **Implemented** — the mechanism exists in code. Says nothing about
+  whether any caller reaches it.
+- **Wired** — an end-to-end local test drives the real entry point
+  (hook/adapter/CLI) through to the mechanism and asserts the effect,
+  including no silent degraded-coverage fallback. `tests/test_wiring.py`
+  covers claim transition, evidence identity/staleness, sync-config
+  provenance, and metrics this way.
+- **Observed** — exercised against the real external thing (real client,
+  real emulator binary, real OS) with the result seen. Only observed
+  evidence moves readiness scores.
+
+Grades below: **Validated** = wired locally and, where an external
+surface exists, observed against it; **Simulated** = wired against
+fixtures/fakes modeled on public documentation; **Unvalidated** =
+implemented at most, no external surface has confirmed it.
 
 ## Scorecard
 
 | Area | Grade | Evidence | Gap |
 |---|---|---|---|
-| Core capture / resume / guard / claims | Validated (local) | Unit + e2e suite green locally (165 tests, verify + e2e green 2026-12-15), simulated multi-day scenarios, dogfood + stability reports | No real multi-day pilot yet |
+| Core capture / resume / guard / claims | Validated (local) | Unit + e2e suite green locally (177 tests incl. 12 wiring regressions, verify + e2e green 2026-12-15), simulated multi-day scenarios, dogfood + stability reports; claim transition/evidence/sync-config/metrics wired end-to-end in tests | No real multi-day pilot yet |
 | Secret redaction, kill switch, fail-open guard | Validated (local) | Hardening tests; degraded-coverage events recorded | Adversarial review welcome |
 | Confirmation / override TTY gates | Validated (local) | Non-TTY, piped, and env-token paths fail closed in tests | Not a same-OS-user security boundary (by design, documented) |
 | OpenCode MCP | Validated | Real client connected (opencode 1.19.6, `mcp list` OK) | OpenCode plugin hooks/resume injection still best-effort; V2 plugin API not ported |
@@ -42,7 +55,7 @@ not listed as validated is not claimed.
 | ADF | Simulated | cloudemu factory create/read only; pipeline-run sub-resources unavailable | ADF pipeline-run lifecycle unvalidated anywhere |
 | Azure Storage | Emulator smoke | Azurite blob smoke green | Not a ledger surface; context only |
 | CI | Unvalidated | Workflow file exists locally (Linux/macOS/Windows × Python 3.11–3.13) | Not observed green: the pushing integration lacked workflow-file permission; owner must add it via GitHub UI / scoped token |
-| Packaging / distribution | In progress | `pyproject.toml` metadata, changelog, templates, release checklist (this overhaul) | No published release, no PyPI package, version strings not yet unified across manifest/`__init__`/pyproject |
+| Packaging / distribution | Wired (local) | `pyproject.toml` metadata, changelog, templates, release checklist; version 0.2.0 unified across manifest/`__init__`/pyproject | No published release, no PyPI package |
 | Lifecycle tooling (setup profiles, uninstall, doctor --fix, import/export, completion, backup/restore, integrity, privacy) | Validated (local) | 15 product tests + 34 maintenance tests; fresh-copy bootstrap/setup/doctor/integrity/backup/export drill green | Real Windows and live-client lifecycle still unproven |
 
 Detail: [emulator-testing.md](emulator-testing.md) (validated-vs-simulated

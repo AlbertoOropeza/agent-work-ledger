@@ -320,6 +320,7 @@ def pilot_report(ledger: Ledger, task_id: str | None = None,
             "duplicates_blocked": blocks,
             "note": "multiply blocks by your median experiment minutes; "
                     "the ledger does not invent a savings number"},
+        "metrics": ledger.metrics(),
         "pass_fail_criteria": criteria,
         "verdict_hint": ("keep" if all(v for v in criteria.values()
                                         if v is not None) and experiments

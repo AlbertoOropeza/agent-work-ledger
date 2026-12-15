@@ -14,7 +14,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-NORMALIZER_VERSION = 2
+NORMALIZER_VERSION = 3
 
 LEDGER_CONTROL_VARS = {
     "LEDGER_OVERRIDE",
@@ -28,7 +28,7 @@ _UNKNOWN_MARKERS = ("$(", "`", "${")
 _SHELL_KEYWORDS = {"for", "while", "until", "if", "case", "select", "function"}
 
 # Tools whose flag order may be canonicalized. Unknown tools preserve order.
-_KNOWN_TOOLS = {"pytest", "py.test", "python", "python3", "databricks", "az", "git"}
+_KNOWN_TOOLS = {"pytest", "py.test", "python", "python3", "databricks", "az", "git", "bq"}
 # Flags that take a separate value token, per tool (subset for Phase 1).
 _VALUE_FLAGS = {
     "pytest": {"-k", "-m", "-p", "--tb", "--maxfail", "-o", "--override-ini", "-c", "--rootdir"},
@@ -38,6 +38,9 @@ _VALUE_FLAGS = {
     "az": {"--factory-name", "--name", "--pipeline-name", "--resource-group", "-g",
            "--run-id", "--output", "-o", "--parameters"},
     "git": {"-C", "-c", "--git-dir", "--work-tree"},
+    "bq": {"--project_id", "--location", "--format", "--job_id",
+           "--destination_table", "--parameter", "--label", "--dataset_id",
+           "--table_id", "--source_format", "--schema", "--time_partitioning_field"},
 }
 _ALIASES = {"py.test": "pytest"}
 
@@ -132,6 +135,29 @@ def _canonical_path(token: str, cwd: str) -> tuple[str, bool]:
     return prefix + path + selector, exists
 
 
+def _canonical_json_token(token: str) -> str:
+    """Canonicalize JSON object/array tokens (and flag=JSON) by key order.
+
+    Only values that parse as a JSON object or array are rewritten; plain
+    strings, numbers, and @file references are left untouched, so distinct
+    payloads stay distinct.
+    """
+    prefix, value = "", token
+    if "=" in token and not token.startswith(("{", "[")):
+        head, _, tail = token.partition("=")
+        if tail.startswith(("{", "[")):
+            prefix, value = head + "=", tail
+    if value.startswith(("{", "[")):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return token
+        if isinstance(parsed, (dict, list)):
+            return prefix + json.dumps(parsed, sort_keys=True,
+                                       separators=(",", ":"))
+    return token
+
+
 def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, str | None]:
     """Return (canonical argv, confidence, tool)."""
     if not tokens:
@@ -149,6 +175,7 @@ def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, 
     confidence = "exact"
     canonical_rest: list[str] = []
     for tok in rest:
+        tok = _canonical_json_token(tok)
         canon, exists = _canonical_path(tok, cwd)
         if not exists:
             confidence = "probable"
@@ -162,7 +189,12 @@ def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, 
             tok = canonical_rest[i]
             if tok.startswith("-") and tok != "-":
                 if "=" in tok:
-                    options.append(tok)
+                    # --flag=value and --flag value are the same experiment.
+                    head, _, tail = tok.partition("=")
+                    if head in value_flags:
+                        options.append(head + "\x00" + tail)
+                    else:
+                        options.append(tok)
                 elif tok in value_flags and i + 1 < len(canonical_rest):
                     options.append(tok + "\x00" + canonical_rest[i + 1])
                     i += 1

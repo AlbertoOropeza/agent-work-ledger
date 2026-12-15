@@ -14,8 +14,8 @@ exact repeats before they burn tokens, time, or cloud spend again.
 > means unknown.
 
 **Status: alpha, honest scorecard included.** Fit for the original problem
-≈ **8/10**; ready to depend on daily ≈ **6.5/10** before the current
-overhaul — see [docs/readiness.md](docs/readiness.md) for what is validated,
+≈ **8/10**; ready to depend on daily ≈ **6.5/10** — see
+[docs/readiness.md](docs/readiness.md) for what is validated,
 what is only simulated, and what would earn a 9. No LLM consolidator in the
 core, no network egress by default, Python ≥ 3.11, standard library only,
 Linux / macOS / Windows.

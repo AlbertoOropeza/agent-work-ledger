@@ -41,8 +41,8 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(result["false_positives"], 0,
                          result["false_positive_names"])
         self.assertGreaterEqual(result["precision"], 0.9)
-        # Two known normalizer misses are labelled as duplicates on
-        # purpose; fixing them raises recall and still passes.
+        # BigQuery flag reorder and Databricks --json key reorder are
+        # normalized (normalizer v3); recall must stay high.
         self.assertGreaterEqual(result["recall"], 0.8)
 
     def test_guard_corpus_covers_required_categories(self):

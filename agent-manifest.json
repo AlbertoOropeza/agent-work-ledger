@@ -1451,7 +1451,7 @@
     {
       "name": "metrics",
       "usage": "ledger metrics --json",
-      "description": "Identity coverage, guard, poller, downgrade metrics.",
+      "description": "Identity coverage, guard blocks/override rate, stale claims, poller, downgrade reasons.",
       "positional_arguments": [],
       "options": [
         {

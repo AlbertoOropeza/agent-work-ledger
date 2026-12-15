@@ -56,24 +56,19 @@ scored: unknown means unknown, not new and not done.
 
 | Measure | Value |
 |---|---|
-| Scored cases | 25 (TP 11, FP 0, FN 2, TN 12) |
+| Scored cases | 25 (TP 13, FP 0, FN 0, TN 12) |
 | Precision | 1.0000 |
-| Recall | 0.8462 |
+| Recall | 1.0000 |
 
-The two false negatives are known normalizer limitations, labelled as
-duplicates on purpose so they stay visible instead of being relabelled
-away:
+Normalizer v3 closes the two former false negatives: `bq` is a known
+tool whose flag order is canonicalized, and JSON object/array argument
+values are canonicalized by key order (including `--flag={...}` form).
+Distinct queries and distinct JSON values still produce distinct
+identities, covered by `tests/test_wiring.py`.
 
-- **BigQuery flag reorder** — `bq` is not a known tool, so flag order is
-  preserved and a reordered resubmit gets a different identity.
-- **Databricks `--json` key reorder** — the JSON payload is one opaque
-  token; semantically identical JSON with swapped keys is a different
-  identity.
-
-There are no false positives: code-changed reruns, materially changed
-commands, and unrelated commands are all allowed. Fixing either known
-miss raises recall; the tests assert recall stays at or above 0.8 rather
-than pinning the exact value.
+There are no false positives on this corpus: code-changed reruns,
+materially changed commands, and unrelated commands are all allowed.
+This is a fixed local corpus, not a real-world precision claim.
 
 ## 3. Performance at 10,000 events
 
