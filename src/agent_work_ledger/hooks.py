@@ -35,9 +35,16 @@ def handle_hook(payload: dict, ledger: Ledger) -> dict:
 
 
 def _handle(payload: dict, ledger: Ledger) -> dict:
+    if not isinstance(payload, dict):
+        return {}
     event = payload.get("hook_event_name") or payload.get("hookEventName") or ""
+    if not isinstance(event, str):
+        event = str(event)
     session_id = payload.get("session_id") or "session_unknown"
+    session_id = str(session_id)[:200]
     cwd = payload.get("cwd")
+    if not isinstance(cwd, str):
+        cwd = None
     task_info = ledger.resolve_task_info(payload.get("task_id"), cwd=cwd)
     task_id = task_info["task_id"]
     parent_session_id = payload.get("parent_session_id") or payload.get("parentSessionId")
@@ -69,6 +76,9 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
 
     if event == "UserPromptSubmit":
         prompt = payload.get("prompt") or payload.get("user_input") or ""
+        if not isinstance(prompt, str):
+            prompt = str(prompt)
+        prompt = prompt[:50000]
         event_id = ledger.add_event("user_prompt", prompt, task_id=task_id,
                                     session_id=session_id,
                                     agent_actor_id="human")
@@ -100,14 +110,21 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
     if event == "PreToolUse":
         tool_name = payload.get("tool_name") or ""
         tool_input = payload.get("tool_input") or {}
+        if not isinstance(tool_input, dict):
+            tool_input = {}
         command = tool_input.get("command") or ""
+        if not isinstance(command, str):
+            command = ""
         if kill or tool_name != "Bash" or not command:
             if ledger.observe_only and command:
                 ledger.add_event("tool_call_observed", command,
                                  task_id=task_id, session_id=session_id)
             return {}
         # Fail-open timeout simulation/budget: a slow guard must not break work.
-        delay_ms = float(payload.get("_simulate_guard_delay_ms") or 0)
+        try:
+            delay_ms = float(payload.get("_simulate_guard_delay_ms") or 0)
+        except (TypeError, ValueError):
+            delay_ms = 0
         if delay_ms:
             time.sleep(min(delay_ms, 1000) / 1000)
         budget_ms = float(ledger.get_setting("guard_budget_ms", "150") or 150)
@@ -156,12 +173,21 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
     if event in ("PostToolUse", "PostToolUseFailure"):
         tool_name = payload.get("tool_name") or ""
         tool_input = payload.get("tool_input") or {}
+        if not isinstance(tool_input, dict):
+            tool_input = {}
+        if not isinstance(tool_input.get("command"), str):
+            tool_input = {**tool_input, "command": ""}
         tool_response = payload.get("tool_response") or payload.get("tool_output") or {}
         if isinstance(tool_response, str):
             stdout, exit_code = tool_response, None
         else:
-            stdout = str(tool_response.get("stdout") or tool_response.get("output") or "")
+            stdout = str(tool_response.get("stdout") or tool_response.get("output") or "")[:50000]
             exit_code = tool_response.get("exit_code", tool_response.get("exitCode"))
+            if not isinstance(exit_code, int):
+                try:
+                    exit_code = int(exit_code)
+                except (TypeError, ValueError):
+                    exit_code = None
         if event == "PostToolUseFailure" and exit_code is None:
             exit_code = 1
         if tool_name == "Bash" and tool_input.get("command"):

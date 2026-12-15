@@ -1,0 +1,6 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "# Ledger index: Fix batch planner\nTask: task_0123456789abcdef  Status: active\nPrimary next action: Run late-partition test\nDo not repeat unchanged: pytest tests/test_batch_planner.py -q\nFull context: `ledger resume` / ledger_status / ledger_search."
+  }
+}

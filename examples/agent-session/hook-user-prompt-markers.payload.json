@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "demo-session-1",
+  "cwd": "/path/to/project",
+  "prompt": "/decision Keep watermark logic in the planner\n/reject Rewriting the planner in SQL\n/next Run late-partition test"
+}

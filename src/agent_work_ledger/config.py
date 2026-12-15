@@ -29,6 +29,11 @@ def parse_ledger_yaml(text: str) -> dict:
             if key in ("declared_paths", "watch_paths", "matchers",
                        "experiment_matchers"):
                 current_list = "matchers" if key == "experiment_matchers" else key
+                inline = value.strip()
+                if inline.startswith("[") and inline.endswith("]"):
+                    for part in inline[1:-1].split(","):
+                        if part.strip():
+                            config[current_list].append(_scalar(part))
             elif key == "claim_tests":
                 current_list = "claim_tests"
             else:
@@ -72,9 +77,16 @@ def check_config(config_path: str | Path, root: str | Path | None = None,
                 "warnings": [], "suggestions": []}
     config = parse_ledger_yaml(path.read_text(encoding="utf-8"))
     errors, warnings, suggestions = [], [], []
+    root_resolved = root.resolve()
     for key in ("declared_paths", "watch_paths"):
         for declared in config[key]:
-            if not (root / declared).exists():
+            candidate = (root / declared)
+            try:
+                candidate.resolve().relative_to(root_resolved)
+            except ValueError:
+                errors.append(f"{key} path escapes project root: {declared}")
+                continue
+            if not candidate.exists():
                 errors.append(f"{key} path does not exist: {declared}")
     if known_matchers is not None:
         for matcher in config["matchers"]:

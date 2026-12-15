@@ -1,0 +1,7 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "Agent Work Ledger: exact duplicate of exp_0123456789abcdef (completed, passed). Prior experiment: exp_0123456789abcdef. Change the experiment or ask the user for an override."
+  }
+}

@@ -76,6 +76,10 @@ class Ledger:
 
     # -- users / sessions / tasks -----------------------------------------
     def ensure_user(self, user_id: str, display_name: str | None = None) -> str:
+        row = self.conn.execute(
+            "SELECT 1 FROM users WHERE user_id=?", (user_id,)).fetchone()
+        if row:
+            return user_id
         with self.conn:
             self.conn.execute(
                 "INSERT OR IGNORE INTO users(user_id, display_name, created_at)"
@@ -253,8 +257,8 @@ class Ledger:
                   agent_actor_id: str = "system",
                   payload: dict | None = None) -> str:
         event_id = new_id("evt")
-        clean = redact(text)
-        payload_json = redact(json.dumps(payload)) if payload else None
+        clean = redact(str(text))[:20000]
+        payload_json = redact(json.dumps(payload, default=str))[:20000] if payload else None
         with self.conn:
             self.conn.execute(
                 "INSERT INTO events(event_id, task_id, user_id, session_id,"
@@ -273,6 +277,10 @@ class Ledger:
 
     def recent_events(self, task_id: str | None = None, limit: int = 20,
                       event_types: list[str] | None = None) -> list[dict]:
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            limit = 20
         limit = max(1, min(limit, 100))
         query = "SELECT * FROM events WHERE 1=1"
         params: list = []
@@ -286,6 +294,10 @@ class Ledger:
         return [dict(r) for r in self.conn.execute(query, params)]
 
     def search(self, query: str, limit: int = 20) -> list[dict]:
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            limit = 20
         limit = max(1, min(limit, 50))
         terms = re.findall(r"[\w][\w.-]*", query or "", re.UNICODE)
         if not terms:
@@ -305,6 +317,20 @@ class Ledger:
             item = dict(row)
             item["excerpt"] = redact(item.pop("text"))[:300]
             results.append(item)
+        # Claims are searchable too (README quick-start searches a claim).
+        if len(results) < limit:
+            like = "%" + "%".join(terms) + "%"
+            for row in self.conn.execute(
+                    "SELECT c.claim_id, c.task_id, v.statement, v.status,"
+                    " c.created_at FROM claims c JOIN claim_versions v"
+                    " ON v.claim_version_id=c.current_version_id"
+                    " WHERE v.statement LIKE ? ORDER BY c.created_at DESC LIMIT ?",
+                    (like, limit - len(results))):
+                results.append({
+                    "event_id": row[0], "task_id": row[1],
+                    "event_type": "claim", "created_at": row[4],
+                    "rank": None, "excerpt": redact(row[2])[:300],
+                    "status": row[3]})
         return results
 
     # -- claims ------------------------------------------------------------
@@ -400,10 +426,21 @@ class Ledger:
         claim = self.get_claim(claim_id)
         if not claim:
             raise KeyError(f"unknown claim {claim_id}")
-        self._new_claim_version(
-            claim_id, evidence_level="user_assertion",
-            reason="user confirmation via interactive CLI",
-            user_id=user_id, agent_actor_id="human")
+        if claim["evidence_level"] == "user_assertion":
+            return claim  # idempotent replay: no spurious version
+        try:
+            self._new_claim_version(
+                claim_id, evidence_level="user_assertion",
+                reason="user confirmation via interactive CLI",
+                user_id=user_id, agent_actor_id="human")
+        except Exception:
+            # Concurrent confirm race: another process created the
+            # version first. Idempotent if now user_assertion.
+            self.conn.rollback()
+            current = self.get_claim(claim_id)
+            if current and current["evidence_level"] == "user_assertion":
+                return current
+            raise
         self.add_event("claim_confirmed",
                        f"Claim {claim_id} confirmed by user: {claim['statement']}",
                        task_id=claim["task_id"], user_id=user_id,
@@ -582,6 +619,8 @@ class Ledger:
             (candidate_id,)).fetchone()
         if not row:
             raise KeyError(f"unknown correction candidate {candidate_id}")
+        if row["status"] == "confirmed":
+            return dict(row)
         with self.conn:
             self.conn.execute(
                 "UPDATE correction_candidates SET status='confirmed',"
@@ -596,13 +635,10 @@ class Ledger:
 
     # -- experiments / guard ------------------------------------------------
     def _normalize(self, command: str, cwd: str | None = None):
-        key = (command, cwd or os.getcwd())
-        cached = self._norm_cache.get(key)
-        if cached and time.monotonic() - cached[0] < 0.1:
-            return cached[1]
-        norm = normalize_command(command, cwd)
-        self._norm_cache[key] = (time.monotonic(), norm)
-        return norm
+        # No caching: identity includes file contents, and a stale cache
+        # entry after a code edit causes false exact-duplicate blocks.
+        # Normalization is ~0.05ms for typical commands.
+        return normalize_command(command, cwd)
 
     def record_experiment(self, command: str, task_id: str | None = None,
                           user_id: str = DEFAULT_USER,
@@ -636,7 +672,7 @@ class Ledger:
             completion_source = "remote_state"
             metadata = json.dumps(submit.metadata)
         elif exit_code is not None:
-            cls = classify(exit_code, norm.tool, stdout, stderr)
+            cls = classify(exit_code, norm.tool, str(stdout)[:50000], str(stderr)[:50000])
             status = status or cls.status
             outcome_class = cls.outcome_class
             completion_source = "process_exit"
@@ -655,6 +691,16 @@ class Ledger:
                 " AND status='in_flight' AND (task_id IS ? OR task_id=?)"
                 " ORDER BY started_at DESC LIMIT 1",
                 (norm.identity_hash, task_id, task_id)).fetchone()
+            if not row and session_id:
+                # Duplicate hook delivery (same session, same identity,
+                # same terminal outcome, recent) is idempotent.
+                dup = self.conn.execute(
+                    "SELECT experiment_id FROM experiments WHERE identity_hash=?"
+                    " AND session_id=? AND status=? AND exit_code IS ?"
+                    " ORDER BY started_at DESC LIMIT 1",
+                    (norm.identity_hash, session_id, status, exit_code)).fetchone()
+                if dup:
+                    return self.get_experiment(dup[0])
             if row:
                 experiment_id = row[0]
                 with self.conn:
@@ -689,7 +735,7 @@ class Ledger:
                 " remote_state, run_id_extraction_failed)"
                 " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (experiment_id, task_id, user_id, session_id,
-                 root_session_id or session_id, agent_actor_id, redact(command),
+                 root_session_id or session_id, agent_actor_id, redact(str(command))[:5000],
                  norm.identity_hash, norm.to_json(), norm.confidence, status,
                  completion_source, cost_class, ts, ts, expires, completed_at,
                  exit_code, outcome_class, remote_system, remote_run_id,

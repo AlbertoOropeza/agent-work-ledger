@@ -1,0 +1,6 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "# Resume pack: Fix batch planner\nTask: task_0123456789abcdef  Status: active\nPrimary next action: Run late-partition test\n\n## Active hypotheses / claims needing evidence\n- [claim_0123456789abcdef] (proposed, scope=unit, evidence=user_assertion) Late partitions do not advance the watermark\n\n## Exact experiments not to repeat unchanged\n- [exp_0123456789abcdef] passed: pytest tests/test_batch_planner.py -q\n\nOmissions: none.\nOverflow brief: /path/to/project/.agent-work-ledger/overflow-task_0123456789abcdef.md\n\nLedger tools: ledger_status, ledger_search, ledger_experiment_check, ledger_create_claim (propose only). Claim confirmation is CLI-only by the user."
+  }
+}

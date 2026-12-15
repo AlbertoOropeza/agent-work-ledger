@@ -1,0 +1,17 @@
+{
+  "identity_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "confidence": "exact",
+  "tool": "pytest",
+  "canonical_argv": [
+    "pytest",
+    "-q",
+    "/path/to/project/tests/test_batch_planner.py"
+  ],
+  "prior_experiment_id": "exp_0123456789abcdef",
+  "prior_status": "completed",
+  "prior_outcome": "passed",
+  "decision": "block",
+  "reason": "exact duplicate of exp_0123456789abcdef (completed, passed)",
+  "override_available": true,
+  "latency_ms": 1.2
+}

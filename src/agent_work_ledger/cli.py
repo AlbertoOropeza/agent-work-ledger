@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -11,6 +13,7 @@ from .core import Ledger, default_db_path
 from .hooks import handle_hook
 from .mcp_server import serve as mcp_serve
 from .resume import build_overflow_brief, build_reduced_index, build_resume_pack
+from . import __version__
 
 
 def _print(obj) -> None:
@@ -41,33 +44,71 @@ def _interactive_confirm(ledger: Ledger, kind: str, item_id: str,
     return 0
 
 
+def _doctor(ledger: Ledger, config_path: str = ".ledger.yaml") -> dict:
+    checks = []
+    def add(name, ok, detail):
+        checks.append({"name": name, "ok": bool(ok), "detail": str(detail)})
+    add("python", sys.version_info >= (3, 11), sys.version.split()[0])
+    add("version", True, __version__)
+    try:
+        integrity = ledger.conn.execute("PRAGMA integrity_check").fetchone()[0]
+    except Exception as exc:
+        integrity = str(exc)
+    add("db_integrity", integrity == "ok", integrity)
+    try:
+        ledger.conn.execute(
+            "SELECT COUNT(*) FROM events_fts WHERE events_fts MATCH 'doctorprobe'")
+        add("fts5", True, "events_fts queryable")
+    except Exception as exc:
+        add("fts5", False, exc)
+    cfg = Path(config_path)
+    if cfg.exists():
+        result = check_config(cfg)
+        add("config", result["ok"], result["errors"] or "valid")
+    else:
+        add("config", True, f"no {config_path} (optional)")
+    hooks_example = Path("examples/claude-code-settings.json")
+    add("hooks_example", True,
+        str(hooks_example) if hooks_example.exists()
+        else "not in cwd; see repo examples/claude-code-settings.json")
+    add("kill_switch", True, "on" if ledger.kill_switch_on else "off")
+    db_dir = Path(ledger.path).parent
+    add("db_writable", os.access(db_dir, os.W_OK), str(db_dir))
+    from .writer import writer_status
+    add("writer", True, writer_status(ledger.path))
+    return {"ok": all(c["ok"] for c in checks), "db_path": str(ledger.path),
+            "checks": checks}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ledger",
                                      description="Agent Work Ledger")
     parser.add_argument("--db", default=None, help="SQLite DB path")
+    parser.add_argument("--json", action="store_true", dest="json_global",
+                        help="JSON output (also accepted after subcommand)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init")
-    p = sub.add_parser("status"); p.add_argument("--task", default=None)
+    p = sub.add_parser("status"); p.add_argument("--task", default=None); p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("task-create"); p.add_argument("title")
     p.add_argument("--objective", default=None)
     p.add_argument("--next", dest="next_action", default=None)
-    sub.add_parser("task-list")
+    p = sub.add_parser("task-list"); p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("event-add"); p.add_argument("text")
     p.add_argument("--type", dest="event_type", default="note")
     p.add_argument("--task", default=None)
 
     p = sub.add_parser("search"); p.add_argument("query")
-    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--limit", type=int, default=20); p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("claim-add"); p.add_argument("statement")
     p.add_argument("--task", default=None)
     p.add_argument("--scope", default="none")
     p.add_argument("--status", default="proposed")
     p = sub.add_parser("claim-list"); p.add_argument("--task", default=None)
-    p.add_argument("--status", default=None)
+    p.add_argument("--status", default=None); p.add_argument("--json", action="store_true")
     p = sub.add_parser("confirm-claim"); p.add_argument("claim_id")
     p = sub.add_parser("confirm-correction"); p.add_argument("candidate_id")
     p = sub.add_parser("request-confirmation"); p.add_argument("claim_id")
@@ -83,11 +124,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cost-class", default="medium")
     p = sub.add_parser("experiment-check"); p.add_argument("command_text")
     p.add_argument("--task", default=None)
-    p.add_argument("--override-token", default=None)
+    p.add_argument("--override-token", default=None); p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("resume"); p.add_argument("--task", default=None)
     p.add_argument("--overflow", action="store_true")
-    p.add_argument("--reduced", action="store_true")
+    p.add_argument("--reduced", action="store_true"); p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("sync-config")
     p.add_argument("--config", default=".ledger.yaml")
@@ -108,6 +149,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root", default=None)
 
     p = sub.add_parser("delete-task"); p.add_argument("task_id")
+
+    p = sub.add_parser("doctor"); p.add_argument("--json", action="store_true")
+    p.add_argument("--config", default=".ledger.yaml")
+
+    p = sub.add_parser("writer")
+    p.add_argument("action", choices=["start", "stop", "status", "serve"])
+    p.add_argument("--socket", default=None)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("shim")
+    p.add_argument("action", choices=["install", "uninstall", "status"])
+    p.add_argument("--tools", default="databricks,az,pytest")
+    p.add_argument("--dir", default=None)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("poller")
+    p.add_argument("action", choices=["run-once", "daemon"])
+    p.add_argument("--interval", type=float, default=30.0)
+    p.add_argument("--max-iterations", type=int, default=0)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("consolidate")
+    p.add_argument("--task", default=None)
+    p.add_argument("--command", dest="consolidator_command", default=None)
+    p.add_argument("--timeout", type=float, default=10.0)
+    p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("kill-switch")
     p.add_argument("action", choices=["on", "off", "status"])
@@ -130,9 +197,29 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result))
         return 0
 
-    ledger = Ledger(args.db)
+    want_json = getattr(args, "json_global", False) or getattr(args, "json", False)
+    try:
+        ledger = Ledger(args.db)
+    except (sqlite3.DatabaseError, OSError) as exc:
+        if want_json:
+            print(json.dumps({"error": str(exc), "ok": False}))
+        else:
+            print(f"error: cannot open ledger DB: {exc}", file=sys.stderr)
+        return 2
     try:
         return _dispatch(args, ledger)
+    except (KeyError, ValueError) as exc:
+        if want_json:
+            print(json.dumps({"error": str(exc), "ok": False}))
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except (sqlite3.DatabaseError, OSError) as exc:
+        if want_json:
+            print(json.dumps({"error": str(exc), "ok": False}))
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 2
     finally:
         ledger.close()
 
@@ -200,7 +287,16 @@ def _dispatch(args, ledger: Ledger) -> int:
                                        override_token=args.override_token))
     elif cmd == "resume":
         task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
-        if args.overflow:
+        if getattr(args, "json", False) or getattr(args, "json_global", False):
+            _print({"task_id": task_id,
+                    "resume_pack": build_resume_pack(
+                        ledger, task_id,
+                        overflow_dir=Path(ledger.path).parent),
+                    "overflow_brief": build_overflow_brief(ledger, task_id)
+                    if args.overflow else None,
+                    "reduced_index": build_reduced_index(ledger, task_id)
+                    if args.reduced else None})
+        elif args.overflow:
             print(build_overflow_brief(ledger, task_id))
         elif args.reduced:
             print(build_reduced_index(ledger, task_id))
@@ -245,6 +341,45 @@ def _dispatch(args, ledger: Ledger) -> int:
         return 0 if result["ok"] else 1
     elif cmd == "delete-task":
         _print(ledger.delete_task(args.task_id))
+    elif cmd == "doctor":
+        _print(_doctor(ledger, args.config))
+    elif cmd == "writer":
+        from .writer import WriterServer, start_writer, stop_writer, writer_status
+        if args.action == "serve":
+            WriterServer(ledger.path, args.socket).serve_forever()
+        elif args.action == "start":
+            _print(start_writer(ledger.path, args.socket))
+        elif args.action == "stop":
+            _print(stop_writer(ledger.path, args.socket))
+        else:
+            _print(writer_status(ledger.path, args.socket))
+    elif cmd == "shim":
+        from .shims import install_shims, shim_status, uninstall_shims
+        if args.action == "install":
+            _print(install_shims([t.strip() for t in args.tools.split(",") if t.strip()],
+                                 shim_dir=args.dir, db_path=ledger.path))
+        elif args.action == "uninstall":
+            _print(uninstall_shims(shim_dir=args.dir))
+        else:
+            _print(shim_status(shim_dir=args.dir))
+    elif cmd == "poller":
+        from .poller import poll_once
+        if args.action == "run-once":
+            _print(poll_once(ledger))
+        else:
+            import time as _time
+            iteration = 0
+            while True:
+                _print(poll_once(ledger))
+                iteration += 1
+                if args.max_iterations and iteration >= args.max_iterations:
+                    break
+                _time.sleep(args.interval)
+    elif cmd == "consolidate":
+        from .consolidator import run_consolidator
+        task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
+        _print(run_consolidator(ledger, task_id, command=args.consolidator_command,
+                                timeout=args.timeout))
     elif cmd == "kill-switch":
         if args.action == "status":
             _print({"kill_switch": "on" if ledger.kill_switch_on else "off",

@@ -1,0 +1,9 @@
+{
+  "identity_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+  "confidence": "unknown",
+  "tool": null,
+  "canonical_argv": [],
+  "decision": "allow",
+  "reason": "unknown identity; not claiming new or already done",
+  "latency_ms": 0.3
+}

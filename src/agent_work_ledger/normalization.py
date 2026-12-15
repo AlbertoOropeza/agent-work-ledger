@@ -175,7 +175,10 @@ def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, 
 
 def normalize_command(command: str, cwd: str | None = None) -> NormalizedCommand:
     cwd = cwd or os.getcwd()
-    raw = (command or "").strip()
+    raw = (command or "").strip() if isinstance(command, str) else ""
+    if len(raw) > 20000:
+        return NormalizedCommand([], _hash([raw[:20000]]), "unknown",
+                                 reason="command too large to normalize deterministically")
     if not raw:
         return NormalizedCommand([], _hash([]), "unknown", reason="empty command")
     if any(marker in raw for marker in _UNKNOWN_MARKERS):

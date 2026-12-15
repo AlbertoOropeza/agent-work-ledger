@@ -56,6 +56,12 @@ def classify(exit_code: int | None, tool: str | None = None,
     if exit_code in (137, -9) or exit_code < 0:
         # OOM kill / signal: not an assertion failure.
         return Classification("completed_unclassified", "unknown")
+    if exit_code in (126, 127):
+        return Classification("failed", "failed_configuration")
+    if tool in ("pytest", "py.test") and exit_code in (4, 5):
+        return Classification("failed", "failed_configuration")
+    if tool in ("pytest", "py.test") and exit_code in (2, 3):
+        return Classification("completed_unclassified", "unknown")
     if _INFRA_PATTERNS.search(text):
         return Classification("failed", "failed_infrastructure")
     if _CONFIG_PATTERNS.search(text):

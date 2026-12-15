@@ -1,0 +1,8 @@
+{
+  "claim_id": "claim_0123456789abcdef",
+  "statement": "Late partitions do not advance the watermark",
+  "status": "proposed",
+  "evidence_level": "model_assertion",
+  "command": "ledger confirm-claim claim_0123456789abcdef",
+  "note": "Confirmation is CLI-only and requires an interactive TTY. This request does not confirm anything."
+}

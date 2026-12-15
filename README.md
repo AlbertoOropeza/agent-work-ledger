@@ -14,7 +14,9 @@ overflow, reduced post-compaction index, unknown-remote aging) + claims with
 evidence/scope + deterministic outcome classifier + Claude Code hooks +
 interceptive guard (exact-duplicate blocking, one-time user overrides,
 reservation TTL/heartbeat, cross-family blocking) + MCP query server +
-secret redaction + kill switch / fail-open guard.
+secret redaction + kill switch / fail-open guard. Phase 3.5 (experimental):
+single-writer daemon, PATH shims, Databricks/ADF poller. Phase 4
+(experimental): proposals-only consolidator, disabled by default.
 
 No LLM consolidator in v1. Python >= 3.11, standard library only,
 Linux/macOS (Windows out of scope for v1).
@@ -24,18 +26,22 @@ Linux/macOS (Windows out of scope for v1).
 ```bash
 git clone <repo-url> agent-work-ledger
 cd agent-work-ledger
-pip install -e .
-ledger init
+bash scripts/bootstrap.sh   # creates .venv, installs, runs init + doctor
+source .venv/bin/activate   # or use .venv/bin/ledger in place of ledger
+ledger doctor --json
 ```
 
-Or run without installing:
+Or install manually / run without installing:
 
 ```bash
-PYTHONPATH=src python -m agent_work_ledger status
+python3 -m pip install -e .
+ledger init
+PYTHONPATH=src python3 -m agent_work_ledger status --json
 ```
 
 The database defaults to `.agent-work-ledger/ledger.db` in the current
-directory; override with `--db PATH` or `AGENT_WORK_LEDGER_DB`.
+directory; override with `--db PATH` (before the subcommand) or
+`AGENT_WORK_LEDGER_DB`.
 
 ## Quick start
 
@@ -43,11 +49,20 @@ directory; override with `--db PATH` or `AGENT_WORK_LEDGER_DB`.
 ledger task-create "Fix batch planner" --next "Run late-partition test"
 ledger claim-add "Late partitions do not advance the watermark" --scope unit
 ledger experiment-record "pytest tests/test_batch_planner.py -q" --exit-code 0
-ledger experiment-check "pytest -q tests/test_batch_planner.py"   # exact duplicate -> block
+ledger experiment-check "pytest -q tests/test_batch_planner.py" --json  # decision=block
 ledger sync-config          # sync claim_tests from .ledger.yaml
-ledger resume               # --overflow / --reduced also available
-ledger search "watermark"
+ledger resume               # --overflow / --reduced / --json also available
+ledger search "watermark" --json
+ledger status --json
+ledger doctor --json        # exits 0 even on failed checks; read "checks"
 ```
+
+Most commands print JSON; `--json` is accepted before the subcommand and
+after subcommands that define it. `experiment-check` exits `0` for
+allow/warn/block — read the `decision` field. Exit codes: `0` success,
+`1` known user error (unknown claim, invalid config), `2` TTY-requirement
+or database/usage error. Full reference: `agent-manifest.json`.
+Five-minute walkthrough with expected outputs: `docs/agent-quickstart.md`.
 
 ## Claude Code hooks
 
@@ -56,6 +71,7 @@ Hooks capture prompts/tool calls, inject the resume pack at `SessionStart`
 and after compaction, and intercept exact duplicate experiments in
 `PreToolUse`. The guard **fails open**: timeout or internal error allows
 execution and records degraded coverage. A broken guard must not break work.
+Sample payloads and expected responses: `examples/agent-session/`.
 
 Prompt markers:
 
@@ -72,7 +88,8 @@ Who confirms cannot be who proposes. The agent may propose claims via MCP
 bearer token. Confirmation is CLI-only and interactive:
 
 ```bash
-ledger confirm-claim <claim_id>   # requires a TTY; type the shown code
+ledger request-confirmation <claim_id>   # agent-safe; confirms nothing
+ledger confirm-claim <claim_id>          # user only; TTY + typed code
 ```
 
 Non-interactive invocation, piped stdin, and environment-variable tokens
@@ -83,27 +100,27 @@ process running as the same OS user (see `docs/spec.md`).
 ## MCP server
 
 ```bash
-ledger mcp   # stdio JSON-RPC: tools/list, tools/call
+ledger mcp   # stdio JSON-RPC: initialize, tools/list, tools/call
 ```
 
 Tools: `ledger_status`, `ledger_search`, `ledger_experiment_check`,
 `ledger_recent_events`, `ledger_open_items`, `ledger_create_claim`,
 `ledger_link_claim_test`, `ledger_request_confirmation`. Responses are
-capped and structured.
+capped (8000 chars), redacted, and structured. No confirm or override tool.
 
-## Overrides
+## Guard, overrides, kill switch
 
-Exact-duplicate blocks can be overridden once, by the user only:
+Exact duplicates block, probable duplicates warn, unknown identity allows
+and proves nothing. Blocks can be overridden once, by the user only:
 
 ```bash
 ledger override-issue "pytest -q tests/test_batch_planner.py"  # TTY required
 LEDGER_OVERRIDE=<token> pytest -q tests/test_batch_planner.py  # consumed once
 ```
 
-Tokens are bound to experiment identity + task, expire, and are stored hashed.
-The agent cannot issue its own override (non-TTY issuance fails).
-
-## Kill switch
+Tokens are bound to experiment identity + task, expire in 900 seconds, and
+are stored hashed. The agent cannot issue its own override (non-TTY
+issuance fails with exit `2`).
 
 ```bash
 ledger kill-switch on     # no injection, no blocking; capture observe-only
@@ -111,29 +128,82 @@ ledger kill-switch off
 ledger kill-switch status
 ```
 
+## Optional subsystems (experimental)
+
+```bash
+ledger writer start|stop|status --json   # single-writer Unix-socket daemon
+ledger shim install|uninstall|status --json  # PATH shims (databricks,az,pytest)
+ledger poller run-once --json            # Databricks/ADF remote-state poller
+ledger poller daemon --interval 30 --max-iterations 10 --json
+ledger consolidate --json                # proposals-only; disabled by default
+```
+
+The writer daemon is an optimization, never a hard dependency (direct
+SQLite fallback). Shims record experiments while preserving
+stdout/stderr/exit code. The poller completes submitted remote experiments
+only on terminal remote state; Databricks/ADF profiles are **unvalidated**
+and poller output carries `"unvalidated_profiles": true`. The consolidator
+stores external-command output only as proposed `model_assertion` claims.
+
 ## Configuration
 
-See `examples/.ledger.yaml` and `ledger check-config`.
+See `examples/.ledger.yaml`, `examples/agent-session/.ledger.yaml`,
+`ledger check-config` (exit `1` on invalid config), and `ledger sync-config`.
+
+## Commands
+
+`init`, `status`, `task-create`, `task-list`, `event-add`, `search`,
+`claim-add`, `claim-list`, `confirm-claim`, `confirm-correction`,
+`request-confirmation`, `claim-link-test`, `experiment-record`,
+`experiment-check`, `resume`, `sync-config`, `override-issue`,
+`experiment-heartbeat`, `retention-run`, `task-promote`, `hook`, `mcp`,
+`check-config`, `delete-task`, `kill-switch`, `doctor`,
+`writer start|stop|status`, `shim install|uninstall|status`,
+`poller run-once|daemon`, `consolidate`.
+Machine-readable definitions: `agent-manifest.json`.
 
 ## Docs
 
+- `AGENTS.md` — step-by-step agent procedure (decision tables, error fixes)
+- `CLAUDE.md` — essentials, pointing to `AGENTS.md`
+- `llms.txt` — documentation index for LLM tools
+- `docs/agent-quickstart.md` — 5-minute walkthrough with expected outputs
+- `docs/architecture.md` — design, invariants, Mermaid diagrams
+- `docs/user-guide.md` — daily use, hooks, claims, overrides, troubleshooting
+- `docs/developer-guide.md` — repo layout, module map, extension points
 - `docs/spec.md` — consolidated specification
 - `docs/testing.md` — simulation and test plan
 - `docs/dogfood-report.md` — empirical dogfood findings and metrics
+- `examples/agent-session/` — sample hook payloads/responses, resume pack
+
+Diagrams (draw.io, Mermaid equivalents in `docs/architecture.md`):
+
+- `docs/diagrams/architecture-overview.drawio`
+- `docs/diagrams/session-lifecycle.drawio`
+- `docs/diagrams/experiment-guard-flow.drawio`
+- `docs/diagrams/claim-lifecycle.drawio`
+- `docs/diagrams/data-model.drawio`
+- `docs/diagrams/async-remote-jobs.drawio`
 
 ## Tests
 
 ```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
+bash scripts/verify.sh    # unit tests + manifest/diagram validation
+bash scripts/e2e.sh       # end-to-end tests (no network, no credentials)
+PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
 ## Limitations
 
-- Single-writer daemon, PATH shims, and the Databricks/ADF poller are later
-  phases; async submit parsing exists but no tool profile is declared
-  correct before real-environment validation.
+- Writer daemon, PATH shims, and the Databricks/ADF poller are experimental;
+  no Databricks/ADF tool profile is declared correct before
+  real-environment validation.
+- The consolidator is proposals-only and disabled by default; proposals are
+  never facts without user confirmation or experiment evidence.
 - The guard prevents identifiable repetition, not creative forgetting;
   the resume pack mitigates that probabilistically.
+- Confirmation/override TTY gates prevent routine agent self-confirmation,
+  not a malicious process running as the same OS user.
 - Windows is out of scope for v1.
 
 ## License

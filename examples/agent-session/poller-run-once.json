@@ -1,0 +1,10 @@
+{
+  "checked": 0,
+  "completed": 0,
+  "failed": 0,
+  "cancelled": 0,
+  "still_running": 0,
+  "errors": 0,
+  "unknown": 0,
+  "unvalidated_profiles": true
+}

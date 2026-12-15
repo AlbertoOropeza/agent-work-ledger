@@ -1,0 +1,1928 @@
+{
+  "manifest_version": 1,
+  "name": "agent-work-ledger",
+  "version": "0.1.0",
+  "description": "Deterministic local work ledger for AI coding agents: capture, claims, resume packs, interceptive experiment guard. SQLite + FTS5, Python standard library only.",
+  "license": "MIT",
+  "python_requires": ">=3.11",
+  "platforms": [
+    "linux",
+    "macos"
+  ],
+  "dependencies": [],
+  "entry_points": {
+    "cli": "ledger",
+    "module": "python3 -m agent_work_ledger",
+    "no_install": "PYTHONPATH=src python3 -m agent_work_ledger"
+  },
+  "scripts": {
+    "bootstrap": "bash scripts/bootstrap.sh",
+    "verify": "bash scripts/verify.sh",
+    "e2e": "bash scripts/e2e.sh",
+    "tests": "PYTHONPATH=src python3 -m unittest discover -s tests -v"
+  },
+  "documentation": {
+    "agents": "AGENTS.md",
+    "claude": "CLAUDE.md",
+    "llms_index": "llms.txt",
+    "readme": "README.md",
+    "architecture": "docs/architecture.md",
+    "user_guide": "docs/user-guide.md",
+    "developer_guide": "docs/developer-guide.md",
+    "agent_quickstart": "docs/agent-quickstart.md",
+    "spec": "docs/spec.md",
+    "testing": "docs/testing.md",
+    "diagrams": [
+      "docs/diagrams/architecture-overview.drawio",
+      "docs/diagrams/session-lifecycle.drawio",
+      "docs/diagrams/experiment-guard-flow.drawio",
+      "docs/diagrams/claim-lifecycle.drawio",
+      "docs/diagrams/data-model.drawio",
+      "docs/diagrams/async-remote-jobs.drawio"
+    ],
+    "examples": "examples/agent-session/"
+  },
+  "storage": {
+    "engine": "SQLite (WAL) + FTS5",
+    "schema_version": 2,
+    "default_db_path": ".agent-work-ledger/ledger.db",
+    "db_override_option": "--db PATH (before subcommand)",
+    "db_override_env": [
+      "AGENT_WORK_LEDGER_DB",
+      "LEDGER_DB"
+    ],
+    "overflow_brief": "overflow-<task_id>.md beside the database",
+    "tables": [
+      "schema_migrations",
+      "settings",
+      "users",
+      "tasks",
+      "sessions",
+      "events",
+      "events_fts",
+      "claims",
+      "claim_versions",
+      "claim_tests",
+      "experiments",
+      "session_pending_experiment",
+      "correction_candidates",
+      "overrides"
+    ]
+  },
+  "environment_variables": [
+    {
+      "name": "AGENT_WORK_LEDGER_DB",
+      "description": "database path override"
+    },
+    {
+      "name": "LEDGER_DB",
+      "description": "database path override (fallback)"
+    },
+    {
+      "name": "LEDGER_TASK_ID",
+      "description": "explicit task resolution"
+    },
+    {
+      "name": "LEDGER_OVERRIDE",
+      "description": "one-time user override token prefix for a command"
+    },
+    {
+      "name": "LEDGER_SHIM_ACTIVE",
+      "description": "shim recursion guard (set by shims)"
+    }
+  ],
+  "global_options": [
+    {
+      "name": "--db",
+      "takes_value": true,
+      "position": "before subcommand",
+      "description": "SQLite DB path"
+    },
+    {
+      "name": "--json",
+      "takes_value": false,
+      "position": "before subcommand, or after subcommands defining --json",
+      "description": "JSON output; errors print {error, ok:false}"
+    },
+    {
+      "name": "-h/--help",
+      "takes_value": false,
+      "description": "usage"
+    }
+  ],
+  "exit_codes": {
+    "0": "success; includes guard block decisions, hook fail-open, doctor check failures (read checks array)",
+    "1": "known user error: unknown claim/candidate, invalid config, confirmation code mismatch, KeyError/ValueError",
+    "2": "TTY-requirement failure, database/OS error, argparse usage error",
+    "json_error_shape": {
+      "error": "message",
+      "ok": false
+    }
+  },
+  "commands": [
+    {
+      "name": "init",
+      "usage": "ledger init",
+      "description": "Create/open the ledger database and apply migrations.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "db_path",
+          "status"
+        ],
+        "example": {
+          "db_path": "/path/.agent-work-ledger/ledger.db",
+          "status": "initialized"
+        }
+      },
+      "exit_codes": {
+        "0": "initialized",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "status",
+      "usage": "ledger status [--task TASK] [--json]",
+      "description": "Counts, guard metrics, kill-switch state.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": "task id (echoed as task_id)"
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": false,
+          "description": "JSON output (output is JSON regardless)"
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "db_path",
+          "kill_switch",
+          "observe_only",
+          "counts",
+          "metrics",
+          "task_id"
+        ],
+        "counts_keys": [
+          "tasks",
+          "events",
+          "claims",
+          "experiments"
+        ],
+        "metrics_keys": [
+          "guard_block",
+          "guard_warn",
+          "guard_override",
+          "degraded_coverage",
+          "kill_switch_on",
+          "in_flight",
+          "unknown_remote"
+        ]
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "task-create",
+      "usage": "ledger task-create TITLE [--objective TEXT] [--next TEXT]",
+      "description": "Create an active task mapped to the current directory.",
+      "positional_arguments": [
+        {
+          "name": "title",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--objective",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--next",
+          "takes_value": true,
+          "default": null,
+          "description": "primary next action"
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "task_id"
+        ],
+        "example": {
+          "task_id": "task_0123456789abcdef"
+        }
+      },
+      "exit_codes": {
+        "0": "created",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "task-list",
+      "usage": "ledger task-list [--json]",
+      "description": "List tasks, most recently updated first (max 50).",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "array",
+        "item_keys": [
+          "task_id",
+          "user_id",
+          "title",
+          "objective",
+          "status",
+          "repo_path",
+          "branch",
+          "next_action",
+          "pinned",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "event-add",
+      "usage": "ledger event-add TEXT [--type TYPE] [--task TASK]",
+      "description": "Append an event (redacted, FTS-indexed).",
+      "positional_arguments": [
+        {
+          "name": "text",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--type",
+          "takes_value": true,
+          "default": "note",
+          "description": ""
+        },
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "event_id",
+          "task_id"
+        ]
+      },
+      "exit_codes": {
+        "0": "recorded",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "search",
+      "usage": "ledger search QUERY [--limit N] [--json]",
+      "description": "FTS5 search over events (AND of terms) plus claim statements.",
+      "positional_arguments": [
+        {
+          "name": "query",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--limit",
+          "takes_value": true,
+          "default": 20,
+          "description": "clamped 1..50"
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "array",
+        "item_keys": [
+          "event_id",
+          "task_id",
+          "event_type",
+          "created_at",
+          "rank",
+          "excerpt"
+        ],
+        "notes": "claim hits use event_type='claim' and add 'status'; empty array means no match, not proof of novelty"
+      },
+      "exit_codes": {
+        "0": "success (including zero results)",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "claim-add",
+      "usage": "ledger claim-add STATEMENT [--task TASK] [--scope SCOPE] [--status STATUS]",
+      "description": "Create a claim via CLI (evidence_level=user_assertion). Agents should prefer MCP ledger_create_claim (model_assertion) or request confirmation.",
+      "positional_arguments": [
+        {
+          "name": "statement",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--scope",
+          "takes_value": true,
+          "default": "none",
+          "description": "confirmation scope, e.g. none|unit|integration|production"
+        },
+        {
+          "name": "--status",
+          "takes_value": true,
+          "default": "proposed",
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "claim_id",
+          "task_id"
+        ]
+      },
+      "exit_codes": {
+        "0": "created",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "claim-list",
+      "usage": "ledger claim-list [--task TASK] [--status STATUS] [--json]",
+      "description": "List claims with current version fields.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--status",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "array",
+        "item_keys": [
+          "claim_id",
+          "task_id",
+          "origin_type",
+          "statement",
+          "status",
+          "confirmation_scope",
+          "evidence_level",
+          "staleness_policy",
+          "version"
+        ]
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "confirm-claim",
+      "usage": "ledger confirm-claim CLAIM_ID",
+      "description": "USER ONLY. Promote claim evidence to user_assertion (new version). Interactive TTY + typed confirmation code.",
+      "positional_arguments": [
+        {
+          "name": "claim_id",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "claim_id",
+          "statement",
+          "status",
+          "confirmation_scope",
+          "evidence_level",
+          "version"
+        ],
+        "notes": "printed after successful confirmation; idempotent if already user_assertion"
+      },
+      "exit_codes": {
+        "0": "confirmed",
+        "1": "unknown claim or code mismatch (nothing changed)",
+        "2": "non-interactive invocation (nothing changed)"
+      },
+      "tty_required": true,
+      "agent_allowed": false,
+      "notes": null
+    },
+    {
+      "name": "confirm-correction",
+      "usage": "ledger confirm-correction CANDIDATE_ID",
+      "description": "USER ONLY. Confirm a correction candidate. Interactive TTY + typed code.",
+      "positional_arguments": [
+        {
+          "name": "candidate_id",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "candidate_id",
+          "task_id",
+          "text",
+          "status",
+          "resolved_at",
+          "resolved_by"
+        ]
+      },
+      "exit_codes": {
+        "0": "confirmed",
+        "1": "unknown candidate or code mismatch",
+        "2": "non-interactive invocation"
+      },
+      "tty_required": true,
+      "agent_allowed": false,
+      "notes": null
+    },
+    {
+      "name": "request-confirmation",
+      "usage": "ledger request-confirmation CLAIM_ID",
+      "description": "Return the CLI command for the user to confirm a claim. Confirms nothing.",
+      "positional_arguments": [
+        {
+          "name": "claim_id",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "claim_id",
+          "statement",
+          "status",
+          "evidence_level",
+          "command",
+          "note"
+        ],
+        "example": {
+          "claim_id": "claim_0123456789abcdef",
+          "command": "ledger confirm-claim claim_0123456789abcdef"
+        }
+      },
+      "exit_codes": {
+        "0": "request printed",
+        "1": "unknown claim",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "claim-link-test",
+      "usage": "ledger claim-link-test CLAIM_ID MATCHER [--relationship REL] [--required-scope SCOPE]",
+      "description": "Link a claim to an experiment matcher for deterministic transitions.",
+      "positional_arguments": [
+        {
+          "name": "claim_id",
+          "required": true,
+          "description": ""
+        },
+        {
+          "name": "experiment_matcher",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--relationship",
+          "takes_value": true,
+          "default": "refutes_if_fails",
+          "description": "supports_if_passes|refutes_if_fails|supports_if_fails|refutes_if_passes|informational"
+        },
+        {
+          "name": "--required-scope",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "claim_test_id"
+        ]
+      },
+      "exit_codes": {
+        "0": "linked",
+        "1": "unknown claim",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "experiment-record",
+      "usage": "ledger experiment-record COMMAND_TEXT [--task TASK] [--exit-code N] [--stdout TEXT] [--cost-class CLASS]",
+      "description": "Record an experiment. With --exit-code: classified completion. Async submit commands with stdout: submitted + run ID extraction. Without exit code: in_flight reservation.",
+      "positional_arguments": [
+        {
+          "name": "command_text",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--exit-code",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--stdout",
+          "takes_value": true,
+          "default": "",
+          "description": "real stdout; required for remote run ID extraction"
+        },
+        {
+          "name": "--cost-class",
+          "takes_value": true,
+          "default": "medium",
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "experiment_id",
+          "task_id",
+          "command",
+          "identity_hash",
+          "identity_json",
+          "identity_confidence",
+          "status",
+          "completion_source",
+          "cost_class",
+          "started_at",
+          "heartbeat_at",
+          "expires_at",
+          "completed_at",
+          "exit_code",
+          "outcome_class",
+          "remote_system",
+          "remote_run_id",
+          "remote_state",
+          "run_id_extraction_failed"
+        ]
+      },
+      "exit_codes": {
+        "0": "recorded",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "experiment-check",
+      "usage": "ledger experiment-check COMMAND_TEXT [--task TASK] [--override-token TOKEN] [--json]",
+      "description": "Guard decision for a command. Exit code is 0 for allow/warn/block; read decision.",
+      "positional_arguments": [
+        {
+          "name": "command_text",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--override-token",
+          "takes_value": true,
+          "default": null,
+          "description": "one-time user override token; also parsed from LEDGER_OVERRIDE= in command text"
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "identity_hash",
+          "confidence",
+          "tool",
+          "canonical_argv",
+          "decision",
+          "reason",
+          "latency_ms"
+        ],
+        "optional_keys": [
+          "prior_experiment_id",
+          "prior_status",
+          "prior_outcome",
+          "override_available",
+          "override_consumed"
+        ],
+        "decision_values": [
+          "allow",
+          "warn",
+          "block"
+        ],
+        "confidence_values": [
+          "exact",
+          "probable",
+          "unknown"
+        ]
+      },
+      "exit_codes": {
+        "0": "decision printed (allow, warn, or block)",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "resume",
+      "usage": "ledger resume [--task TASK] [--overflow] [--reduced] [--json]",
+      "description": "Deterministic resume pack (Markdown), overflow brief, or reduced index.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--overflow",
+          "takes_value": false,
+          "default": false,
+          "description": "full lists + metrics"
+        },
+        {
+          "name": "--reduced",
+          "takes_value": false,
+          "default": false,
+          "description": "post-compaction index"
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "task_id",
+          "resume_pack",
+          "overflow_brief",
+          "reduced_index"
+        ],
+        "notes": "only with --json; overflow_brief/reduced_index are null unless requested; without --json prints Markdown and writes overflow-<task_id>.md beside the DB"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "sync-config",
+      "usage": "ledger sync-config [--config PATH] [--task TASK]",
+      "description": "Sync .ledger.yaml claim_tests into claims + claim_tests. Idempotent; removed entries become inactive.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--config",
+          "takes_value": true,
+          "default": ".ledger.yaml",
+          "description": ""
+        },
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "task_id",
+          "synced"
+        ],
+        "synced_item_keys": [
+          "claim_id",
+          "config_claim_id",
+          "changed"
+        ]
+      },
+      "exit_codes": {
+        "0": "synced",
+        "1": "config file not found",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "override-issue",
+      "usage": "ledger override-issue COMMAND_TEXT [--task TASK] [--reason TEXT]",
+      "description": "USER ONLY. Issue a one-time override token bound to identity+task, 900s expiry, stored hashed. Interactive TTY required.",
+      "positional_arguments": [
+        {
+          "name": "command_text",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--reason",
+          "takes_value": true,
+          "default": "",
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "override_id",
+          "token",
+          "identity_hash",
+          "task_id",
+          "expires_at",
+          "usage"
+        ]
+      },
+      "exit_codes": {
+        "0": "token issued",
+        "2": "non-interactive invocation (agent cannot self-issue)"
+      },
+      "tty_required": true,
+      "agent_allowed": false,
+      "notes": null
+    },
+    {
+      "name": "experiment-heartbeat",
+      "usage": "ledger experiment-heartbeat EXPERIMENT_ID",
+      "description": "Extend an in_flight/submitted reservation TTL by 1800 seconds.",
+      "positional_arguments": [
+        {
+          "name": "experiment_id",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "object_or_null",
+        "notes": "full experiment object, or null for unknown/completed id"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "retention-run",
+      "usage": "ledger retention-run [--days N]",
+      "description": "DESTRUCTIVE. Delete raw events older than N days for unpinned tasks; claims/experiments retained; stale provisional tasks archived.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--days",
+          "takes_value": true,
+          "default": 90,
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "events_removed",
+          "provisional_archived",
+          "cutoff"
+        ]
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Requires explicit user instruction naming the retention window."
+    },
+    {
+      "name": "task-promote",
+      "usage": "ledger task-promote TASK_ID [--title TITLE]",
+      "description": "Promote a provisional task to active, optionally retitling.",
+      "positional_arguments": [
+        {
+          "name": "task_id",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "name": "--title",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object_or_null",
+        "notes": "task object, or null for unknown id"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "hook",
+      "usage": "ledger hook",
+      "description": "Claude Code hook handler. Reads one JSON object on stdin, prints one JSON object on stdout. Always exits 0; fails open with {} on error/malformed input/kill switch.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "notes": "one of: {}, {hookSpecificOutput:{hookEventName:SessionStart,additionalContext}}, {hookSpecificOutput:{hookEventName:PreToolUse,permissionDecision:deny,permissionDecisionReason}}, {hookSpecificOutput:{hookEventName:PreToolUse,permissionDecision:allow,additionalContext}}"
+      },
+      "exit_codes": {
+        "0": "always (fail open)"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "mcp",
+      "usage": "ledger mcp",
+      "description": "MCP stdio JSON-RPC server (initialize, tools/list, tools/call). No confirm/override tools.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "jsonrpc_lines",
+        "notes": "one JSON-RPC response per line; notifications/initialized gets no response"
+      },
+      "exit_codes": {
+        "0": "clean stdin EOF"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "check-config",
+      "usage": "ledger check-config [--config PATH] [--root PATH]",
+      "description": "Validate .ledger.yaml: declared/watch paths exist and stay in root; claim_tests entries complete.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--config",
+          "takes_value": true,
+          "default": ".ledger.yaml",
+          "description": ""
+        },
+        {
+          "name": "--root",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "ok",
+          "errors",
+          "warnings",
+          "suggestions"
+        ],
+        "optional_keys": [
+          "config"
+        ]
+      },
+      "exit_codes": {
+        "0": "config valid",
+        "1": "config invalid or not found",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "delete-task",
+      "usage": "ledger delete-task TASK_ID",
+      "description": "DESTRUCTIVE. Delete task, events, experiments, claims, corrections, pending records, overrides; content-free audit event remains.",
+      "positional_arguments": [
+        {
+          "name": "task_id",
+          "required": true,
+          "description": ""
+        }
+      ],
+      "options": [],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "events",
+          "experiments",
+          "correction_candidates",
+          "session_pending_experiment",
+          "overrides",
+          "claims",
+          "tasks"
+        ],
+        "notes": "values are deleted row counts"
+      },
+      "exit_codes": {
+        "0": "deleted",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Requires explicit user instruction naming the exact task id."
+    },
+    {
+      "name": "kill-switch",
+      "usage": "ledger kill-switch {on|off|status} [--observe-only {on|off}]",
+      "description": "Kill switch: on = no resume injection, no guard blocking; observe-only capture by default.",
+      "positional_arguments": [
+        {
+          "name": "action",
+          "required": true,
+          "description": "on|off|status"
+        }
+      ],
+      "options": [
+        {
+          "name": "--observe-only",
+          "takes_value": true,
+          "default": null,
+          "description": "on|off"
+        }
+      ],
+      "json_flag": false,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "kill_switch",
+          "observe_only"
+        ]
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Change state only on explicit user instruction."
+    },
+    {
+      "name": "doctor",
+      "usage": "ledger doctor [--json] [--config PATH]",
+      "description": "Health checks: python, version, db_integrity, fts5, config, hooks_example, kill_switch, db_writable, writer.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--config",
+          "takes_value": true,
+          "default": ".ledger.yaml",
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "ok",
+          "db_path",
+          "checks"
+        ],
+        "check_item_keys": [
+          "name",
+          "ok",
+          "detail"
+        ],
+        "notes": "exits 0 even when ok=false; hooks_example only passes from repo root"
+      },
+      "exit_codes": {
+        "0": "checks printed (read checks array)",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "writer",
+      "usage": "ledger writer {start|stop|status|serve} [--socket PATH] [--json]",
+      "description": "Experimental single-writer Unix-socket daemon. Absent socket = direct SQLite fallback.",
+      "positional_arguments": [
+        {
+          "name": "action",
+          "required": true,
+          "description": "start|stop|status|serve"
+        }
+      ],
+      "options": [
+        {
+          "name": "--socket",
+          "takes_value": true,
+          "default": null,
+          "description": "default: writer.sock beside DB"
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "status_keys": [
+          "running",
+          "socket"
+        ],
+        "optional_keys": [
+          "ok",
+          "pid",
+          "started",
+          "stopped",
+          "stale",
+          "stale_removed",
+          "error"
+        ]
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "serve runs the daemon in the foreground (used by start). Start/stop only after user approval."
+    },
+    {
+      "name": "shim",
+      "usage": "ledger shim {install|uninstall|status} [--tools LIST] [--dir PATH] [--json]",
+      "description": "Experimental PATH shims: record experiment, run real binary preserving stdout/stderr/exit code.",
+      "positional_arguments": [
+        {
+          "name": "action",
+          "required": true,
+          "description": "install|uninstall|status"
+        }
+      ],
+      "options": [
+        {
+          "name": "--tools",
+          "takes_value": true,
+          "default": "databricks,az,pytest",
+          "description": "comma-separated"
+        },
+        {
+          "name": "--dir",
+          "takes_value": true,
+          "default": null,
+          "description": "default ~/.agent-work-ledger/shims"
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "install_keys": [
+          "shim_dir",
+          "installed",
+          "missing",
+          "path_hint"
+        ],
+        "uninstall_keys": [
+          "shim_dir",
+          "removed"
+        ],
+        "status_keys": [
+          "shim_dir",
+          "tools",
+          "on_path"
+        ]
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Install/uninstall only after user approval."
+    },
+    {
+      "name": "poller",
+      "usage": "ledger poller {run-once|daemon} [--interval SECONDS] [--max-iterations N] [--json]",
+      "description": "Experimental async remote-state poller (Databricks/ADF, profiles unvalidated). Terminal state only completes experiments.",
+      "positional_arguments": [
+        {
+          "name": "action",
+          "required": true,
+          "description": "run-once|daemon"
+        }
+      ],
+      "options": [
+        {
+          "name": "--interval",
+          "takes_value": true,
+          "default": 30.0,
+          "description": ""
+        },
+        {
+          "name": "--max-iterations",
+          "takes_value": true,
+          "default": 0,
+          "description": "0 = unbounded daemon; agents must set a bound unless user requests otherwise"
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "checked",
+          "completed",
+          "failed",
+          "cancelled",
+          "still_running",
+          "errors",
+          "unknown",
+          "unvalidated_profiles"
+        ],
+        "notes": "unvalidated_profiles is always true until real-environment validation"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "consolidate",
+      "usage": "ledger consolidate [--task TASK] [--command CMD] [--timeout SECONDS] [--json]",
+      "description": "Phase 4 optional consolidator. Disabled by default; external command returns proposals stored only as proposed model_assertion claims (max 10). Fail open.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--task",
+          "takes_value": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "--command",
+          "takes_value": true,
+          "default": null,
+          "description": "external consolidator command; or set consolidator_command setting"
+        },
+        {
+          "name": "--timeout",
+          "takes_value": true,
+          "default": 10.0,
+          "description": ""
+        },
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object",
+        "keys": [
+          "enabled",
+          "proposals_stored"
+        ],
+        "optional_keys": [
+          "note",
+          "error",
+          "claim_ids",
+          "evidence_level"
+        ],
+        "disabled_example": {
+          "enabled": false,
+          "proposals_stored": 0
+        }
+      },
+      "exit_codes": {
+        "0": "success (including disabled and fail-open errors)",
+        "1": "known user error (KeyError/ValueError)",
+        "2": "database/OS error or argparse usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Configuring a consolidator command requires user approval. Proposals are never facts."
+    }
+  ],
+  "guard": {
+    "decisions": [
+      "allow",
+      "warn",
+      "block"
+    ],
+    "confidence_values": [
+      "exact",
+      "probable",
+      "unknown"
+    ],
+    "rules": [
+      "unknown identity -> allow, proves nothing",
+      "exact duplicate of completed/failed -> block",
+      "probable duplicate of completed/failed -> warn",
+      "in_flight/submitted same session family -> block",
+      "in_flight/submitted same user+task cross-family -> block",
+      "in_flight/submitted other family/task -> warn",
+      "completed_unclassified exit 0 + exact -> block; otherwise warn",
+      "cancelled/abandoned prior -> allow"
+    ],
+    "fail_open": true,
+    "budget_ms_default": 150,
+    "reservation_ttl_seconds": 1800,
+    "pending_record_ttl_seconds": 30,
+    "override": {
+      "issuer": "user only, interactive TTY (ledger override-issue)",
+      "one_time": true,
+      "ttl_seconds": 900,
+      "bound_to": [
+        "identity_hash",
+        "task_id"
+      ],
+      "stored_as": "sha256 token hash",
+      "usage": "LEDGER_OVERRIDE=<token> <command>"
+    }
+  },
+  "claims": {
+    "statuses": [
+      "proposed",
+      "testing",
+      "supported",
+      "rejected",
+      "blocked",
+      "needs_interpretation",
+      "stale",
+      "superseded"
+    ],
+    "evidence_levels": [
+      "model_assertion",
+      "user_assertion",
+      "test_result"
+    ],
+    "confirmation_scopes_examples": [
+      "none",
+      "unit",
+      "integration",
+      "production"
+    ],
+    "relationships": [
+      "supports_if_passes",
+      "refutes_if_fails",
+      "supports_if_fails",
+      "refutes_if_passes",
+      "informational"
+    ],
+    "confirmation": "CLI-only interactive TTY with typed code; no MCP confirm tool",
+    "scope_none_is_evidence": false
+  },
+  "experiments": {
+    "statuses": [
+      "in_flight",
+      "submitted",
+      "completed",
+      "failed",
+      "cancelled",
+      "completed_unclassified",
+      "abandoned"
+    ],
+    "outcome_classes": [
+      "passed",
+      "succeeded",
+      "failed_assertion",
+      "failed_infrastructure",
+      "failed_configuration",
+      "failed_timeout",
+      "cancelled",
+      "unknown"
+    ],
+    "completion_sources": [
+      "process_exit",
+      "remote_state",
+      "wrapper_report",
+      "manual"
+    ],
+    "remote_states": [
+      "submitted",
+      "running",
+      "succeeded",
+      "failed",
+      "cancelled",
+      "unknown"
+    ],
+    "remote_systems": [
+      "databricks",
+      "adf"
+    ],
+    "remote_profiles_validated": false
+  },
+  "hooks": {
+    "command": "ledger hook",
+    "settings_example": "examples/claude-code-settings.json",
+    "input": "one JSON object on stdin",
+    "output": "one JSON object on stdout",
+    "exit_code": 0,
+    "fail_open": true,
+    "events": [
+      {
+        "name": "SessionStart",
+        "matcher": "startup|resume|clear|compact",
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd",
+          "source"
+        ],
+        "response": "{hookSpecificOutput:{hookEventName:SessionStart,additionalContext:<resume pack|reduced index|task index>}} or {} when kill switch on"
+      },
+      {
+        "name": "UserPromptSubmit",
+        "matcher": null,
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd",
+          "prompt"
+        ],
+        "response": "{}",
+        "markers": {
+          "/decision": "user decision claim (proposed, user_assertion)",
+          "/reject": "rejected approach claim",
+          "/correction": "confirmed correction event",
+          "/next": "set primary next action"
+        }
+      },
+      {
+        "name": "PreToolUse",
+        "matcher": "Bash",
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd",
+          "tool_name",
+          "tool_input.command"
+        ],
+        "response": "{} (allow) | {hookSpecificOutput:{hookEventName:PreToolUse,permissionDecision:allow,additionalContext:<warning>}} | {hookSpecificOutput:{hookEventName:PreToolUse,permissionDecision:deny,permissionDecisionReason:<reason>}}"
+      },
+      {
+        "name": "PostToolUse",
+        "matcher": "Bash|Edit|Write",
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd",
+          "tool_name",
+          "tool_input",
+          "tool_response"
+        ],
+        "response": "{}"
+      },
+      {
+        "name": "PostToolUseFailure",
+        "matcher": "Bash",
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd",
+          "tool_name",
+          "tool_input",
+          "error"
+        ],
+        "response": "{}"
+      },
+      {
+        "name": "PreCompact",
+        "matcher": null,
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd",
+          "trigger"
+        ],
+        "response": "{}"
+      },
+      {
+        "name": "PostCompact",
+        "matcher": null,
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd"
+        ],
+        "response": "{hookSpecificOutput:{hookEventName:SessionStart,additionalContext:<reduced index>}} or {} when kill switch on"
+      },
+      {
+        "name": "SessionEnd",
+        "matcher": null,
+        "payload_keys": [
+          "hook_event_name",
+          "session_id",
+          "cwd"
+        ],
+        "response": "{}"
+      }
+    ]
+  },
+  "mcp": {
+    "command": "ledger mcp",
+    "transport": "stdio JSON-RPC, one object per line",
+    "protocol_version": "2024-11-05",
+    "methods": [
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
+    ],
+    "max_response_chars": 8000,
+    "confirm_tools": [],
+    "tools": [
+      {
+        "name": "ledger_status",
+        "description": "Ledger status and counts.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "ledger_search",
+        "description": "Search ledger history (FTS5).",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      },
+      {
+        "name": "ledger_experiment_check",
+        "description": "Check whether a command duplicates a prior experiment.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "task_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      },
+      {
+        "name": "ledger_recent_events",
+        "description": "Recent event references.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      {
+        "name": "ledger_open_items",
+        "description": "Blockers, hypotheses, in-flight experiments, next action.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      {
+        "name": "ledger_create_claim",
+        "description": "Propose a claim (model_assertion). Cannot confirm.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "statement": {
+              "type": "string"
+            },
+            "task_id": {
+              "type": "string"
+            },
+            "confirmation_scope": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "statement"
+          ]
+        }
+      },
+      {
+        "name": "ledger_link_claim_test",
+        "description": "Link a claim to an experiment matcher.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "claim_id": {
+              "type": "string"
+            },
+            "experiment_matcher": {
+              "type": "string"
+            },
+            "relationship": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "claim_id",
+            "experiment_matcher"
+          ]
+        }
+      },
+      {
+        "name": "ledger_request_confirmation",
+        "description": "Return the CLI command for the user to confirm a claim. Does not confirm anything.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "claim_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "claim_id"
+          ]
+        }
+      }
+    ]
+  },
+  "config_schema": {
+    "file": ".ledger.yaml",
+    "format": "documented YAML subset: scalar lists + claim_tests blocks; no anchors/nested maps",
+    "examples": [
+      "examples/.ledger.yaml",
+      "examples/agent-session/.ledger.yaml"
+    ],
+    "fields": {
+      "project": {
+        "type": "string",
+        "required": false
+      },
+      "declared_paths": {
+        "type": "array_of_string",
+        "required": false,
+        "rules": "paths must exist and stay inside project root"
+      },
+      "watch_paths": {
+        "type": "array_of_string",
+        "required": false,
+        "rules": "paths must exist and stay inside project root"
+      },
+      "matchers": {
+        "type": "array_of_string",
+        "required": false,
+        "aliases": [
+          "experiment_matchers"
+        ]
+      },
+      "claim_tests": {
+        "type": "array_of_object",
+        "required": false,
+        "item_fields": {
+          "id": {
+            "type": "string",
+            "required": true
+          },
+          "statement": {
+            "type": "string",
+            "required": true
+          },
+          "experiment_matcher": {
+            "type": "string",
+            "required": true
+          },
+          "confirmation_scope": {
+            "type": "string",
+            "required": false,
+            "default": "none"
+          },
+          "staleness_policy": {
+            "type": "string",
+            "required": false
+          },
+          "relationship": {
+            "type": "string",
+            "required": false,
+            "default": "refutes_if_fails"
+          },
+          "required_scope": {
+            "type": "string",
+            "required": false
+          }
+        }
+      }
+    },
+    "validate_command": "ledger check-config --config .ledger.yaml",
+    "sync_command": "ledger sync-config --config .ledger.yaml"
+  },
+  "settings": [
+    {
+      "key": "kill_switch",
+      "values": [
+        "on",
+        "off"
+      ],
+      "default": "off"
+    },
+    {
+      "key": "observe_only",
+      "values": [
+        "on",
+        "off"
+      ],
+      "default": "on"
+    },
+    {
+      "key": "guard_budget_ms",
+      "values": [
+        "integer milliseconds"
+      ],
+      "default": "150"
+    },
+    {
+      "key": "consolidator_command",
+      "values": [
+        "external command"
+      ],
+      "default": null,
+      "notes": "unset = consolidator disabled"
+    }
+  ],
+  "optional_subsystems": {
+    "writer_daemon": {
+      "status": "experimental",
+      "transport": "Unix socket",
+      "default_socket": "writer.sock beside DB",
+      "priority_lanes": {
+        "guard": 0,
+        "normal": 1,
+        "poller": 2
+      },
+      "fallback": "direct SQLite access"
+    },
+    "path_shims": {
+      "status": "experimental",
+      "default_dir": "~/.agent-work-ledger/shims",
+      "default_tools": [
+        "databricks",
+        "az",
+        "pytest"
+      ]
+    },
+    "poller": {
+      "status": "experimental",
+      "profiles_validated": false,
+      "systems": [
+        "databricks",
+        "adf"
+      ],
+      "backoff": "30s doubling, cap 3600s"
+    },
+    "consolidator": {
+      "status": "phase4_experimental",
+      "enabled_by_default": false,
+      "proposals_only": true,
+      "max_proposals": 10,
+      "max_input_chars": 20000
+    }
+  },
+  "invariants": [
+    "Agent proposes, user confirms, system versions; who confirms cannot be who proposes.",
+    "Confirmation and override issuance are CLI-only interactive-TTY user actions; MCP has no confirm or override tool.",
+    "Guard is interceptive and fails open; error/timeout/budget overrun allows execution and records degraded_coverage.",
+    "Exact duplicate experiments block; probable duplicates warn; unknown identity allows and proves nothing.",
+    "Override tokens are one-time, identity+task bound, 900s expiry, stored hashed.",
+    "A remote submit is not a completed experiment; only terminal remote state completes it.",
+    "Experiment status and remote_state are distinct; unknown remote state stays unknown.",
+    "Claims carry status, confirmation scope, evidence level, and version history; scope none is never evidence.",
+    "Consolidator output is proposals only (proposed, model_assertion), disabled by default, never facts.",
+    "Databricks/ADF profiles are unvalidated until real-environment validation; poller reports unvalidated_profiles=true.",
+    "Secrets are redacted before storage and FTS indexing; MCP responses are redacted and capped.",
+    "Kill switch on: no resume injection, no guard blocking, observe-only capture by default.",
+    "Resume projection is deterministic with explicit quotas and omission counts; no LLM consolidator in v1.",
+    "Subagents are inside the guard boundary via session-family root_session_id.",
+    "Python standard library only; Linux/macOS; local-only storage."
+  ]
+}

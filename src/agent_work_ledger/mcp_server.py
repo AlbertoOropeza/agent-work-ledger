@@ -62,18 +62,22 @@ def _cap(obj) -> str:
 
 
 def call_tool(ledger: Ledger, name: str, args: dict) -> dict:
+    if not isinstance(args, dict):
+        raise ValueError("arguments must be an object")
     args = args or {}
     if name == "ledger_status":
         return ledger.status(args.get("task_id"))
     if name == "ledger_search":
-        return {"results": ledger.search(args.get("query", ""),
-                                         int(args.get("limit", 20)))}
+        if not isinstance(args.get("query", ""), str):
+            raise ValueError("query must be a string")
+        return {"results": ledger.search(args.get("query", "")[:2000],
+                                         args.get("limit", 20))}
     if name == "ledger_experiment_check":
         task_id = ledger.resolve_task(args.get("task_id"))
         return ledger.check_experiment(args.get("command", ""), task_id=task_id)
     if name == "ledger_recent_events":
         events = ledger.recent_events(args.get("task_id"),
-                                      int(args.get("limit", 20)))
+                                      args.get("limit", 20))
         return {"events": [{"event_id": e["event_id"],
                             "event_type": e["event_type"],
                             "excerpt": e["text"][:200],
@@ -93,6 +97,8 @@ def call_tool(ledger: Ledger, name: str, args: dict) -> dict:
                           if e["status"] in ("in_flight", "submitted")][:10],
         }
     if name == "ledger_create_claim":
+        if not isinstance(args.get("statement"), str) or not args["statement"].strip():
+            raise ValueError("statement must be a non-empty string")
         task_id = ledger.resolve_task(args.get("task_id"))
         claim_id = ledger.create_claim(
             args["statement"], task_id=task_id, origin_type="mcp",
@@ -115,6 +121,9 @@ def call_tool(ledger: Ledger, name: str, args: dict) -> dict:
 
 
 def handle_request(ledger: Ledger, request: dict) -> dict | None:
+    if not isinstance(request, dict):
+        return {"jsonrpc": "2.0", "id": None,
+                "error": {"code": -32600, "message": "invalid request: not an object"}}
     method = request.get("method")
     req_id = request.get("id")
     if method == "initialize":
@@ -127,11 +136,17 @@ def handle_request(ledger: Ledger, request: dict) -> dict | None:
         result = {"tools": TOOLS}
     elif method == "tools/call":
         params = request.get("params") or {}
+        if not isinstance(params, dict):
+            params = {}
         try:
             output = call_tool(ledger, params.get("name", ""),
                                params.get("arguments") or {})
+            structured = output if isinstance(output, dict) else {"value": output}
+            if len(json.dumps(structured, default=str)) > MAX_RESPONSE_CHARS:
+                structured = {"truncated": True,
+                              "preview": _cap(output)}
             result = {"content": [{"type": "text", "text": _cap(output)}],
-                      "structuredContent": output if isinstance(output, dict) else {"value": output},
+                      "structuredContent": structured,
                       "isError": False}
         except Exception as exc:
             result = {"content": [{"type": "text", "text": f"error: {exc}"}],
@@ -147,6 +162,8 @@ def serve(ledger: Ledger, stdin: TextIO = sys.stdin,
     for line in stdin:
         line = line.strip()
         if not line:
+            continue
+        if len(line) > 1_000_000:
             continue
         try:
             request = json.loads(line)

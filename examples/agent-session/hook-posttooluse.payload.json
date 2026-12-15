@@ -1,0 +1,13 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "demo-session-1",
+  "cwd": "/path/to/project",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "pytest -q tests/test_new_case.py"
+  },
+  "tool_response": {
+    "stdout": "1 passed in 0.12s",
+    "exit_code": 0
+  }
+}

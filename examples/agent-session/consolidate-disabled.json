@@ -1,0 +1,5 @@
+{
+  "enabled": false,
+  "proposals_stored": 0,
+  "note": "Consolidator disabled by default. Pass --command or set consolidator_command. Proposals only."
+}

@@ -1,0 +1,25 @@
+# Sample project configuration for agent-work-ledger.
+# Copy to .ledger.yaml in the project root, edit paths, then run:
+#   ledger check-config --config .ledger.yaml
+#   ledger sync-config --config .ledger.yaml
+# Supported format: documented YAML subset (scalar lists + claim_tests).
+project: batch-planner
+
+declared_paths:
+  - src
+  - tests
+
+watch_paths:
+  - pyproject.toml
+
+matchers:
+  - unit-tests
+
+claim_tests:
+  - id: watermark-late-partitions
+    statement: "Late partitions do not advance the watermark"
+    confirmation_scope: unit
+    staleness_policy: identity_tracked
+    experiment_matcher: unit-tests
+    relationship: refutes_if_fails
+    required_scope: unit

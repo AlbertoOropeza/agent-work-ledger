@@ -1,0 +1,51 @@
+{
+  "ok": true,
+  "db_path": "/path/to/project/.agent-work-ledger/ledger.db",
+  "checks": [
+    {
+      "name": "python",
+      "ok": true,
+      "detail": "3.12.3"
+    },
+    {
+      "name": "version",
+      "ok": true,
+      "detail": "0.1.0"
+    },
+    {
+      "name": "db_integrity",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "name": "fts5",
+      "ok": true,
+      "detail": "events_fts queryable"
+    },
+    {
+      "name": "config",
+      "ok": true,
+      "detail": "valid"
+    },
+    {
+      "name": "hooks_example",
+      "ok": true,
+      "detail": "examples/claude-code-settings.json"
+    },
+    {
+      "name": "kill_switch",
+      "ok": true,
+      "detail": "off"
+    },
+    {
+      "name": "db_writable",
+      "ok": true,
+      "detail": "/path/to/project/.agent-work-ledger"
+    },
+    {
+      "name": "writer",
+      "ok": true,
+      "detail": "{'running': False, 'socket': '/path/to/project/.agent-work-ledger/writer.sock'}"
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+# Agent Work Ledger
+
+> Deterministic local work ledger for AI coding agents. Python >= 3.11,
+> standard library only, SQLite + FTS5 storage, `ledger` CLI, Claude Code
+> hooks, MCP query server. Prevents session amnesia from causing repeated
+> technical work, lost decisions, and false confidence. The agent proposes,
+> the user confirms (CLI-only, interactive TTY), the system versions.
+> Exact duplicate experiments block; probable duplicates warn; unknown
+> identity allows and proves nothing. Guard fails open. A remote submit is
+> not a completed experiment.
+
+## Start here
+
+- [AGENTS.md](AGENTS.md): step-by-step procedure for small agent models —
+  decision tables, do/do-not lists, verification, error fixes.
+- [CLAUDE.md](CLAUDE.md): essentials, pointing to AGENTS.md.
+- [README.md](README.md): overview, install, quick start.
+- [docs/agent-quickstart.md](docs/agent-quickstart.md): 5-minute
+  clone → install → init → doctor → hooks → task → resume → guard block →
+  override request, with expected outputs.
+- [agent-manifest.json](agent-manifest.json): machine-readable commands,
+  exit codes, JSON outputs, MCP tools, hooks, config schema, invariants.
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md): components, data flow,
+  guard, claims, async remote jobs, Mermaid diagrams.
+- [docs/user-guide.md](docs/user-guide.md): daily use, hooks, markers,
+  claims, overrides, kill switch, doctor, optional subsystems.
+- [docs/developer-guide.md](docs/developer-guide.md): repo layout, module
+  map, tests, extension points, invariants.
+- [docs/spec.md](docs/spec.md): consolidated specification.
+- [docs/testing.md](docs/testing.md): simulation and test plan.
+- [docs/dogfood-report.md](docs/dogfood-report.md): dogfood findings.
+
+## Diagrams (draw.io)
+
+- [docs/diagrams/architecture-overview.drawio](docs/diagrams/architecture-overview.drawio)
+- [docs/diagrams/session-lifecycle.drawio](docs/diagrams/session-lifecycle.drawio)
+- [docs/diagrams/experiment-guard-flow.drawio](docs/diagrams/experiment-guard-flow.drawio)
+- [docs/diagrams/claim-lifecycle.drawio](docs/diagrams/claim-lifecycle.drawio)
+- [docs/diagrams/data-model.drawio](docs/diagrams/data-model.drawio)
+- [docs/diagrams/async-remote-jobs.drawio](docs/diagrams/async-remote-jobs.drawio)
+
+## Examples
+
+- [examples/claude-code-settings.json](examples/claude-code-settings.json):
+  Claude Code hook settings to merge.
+- [examples/.ledger.yaml](examples/.ledger.yaml): sample project config.
+- [examples/agent-session/](examples/agent-session/): sample hook payloads
+  and expected responses, sample `.ledger.yaml`, sample resume pack.
+
+## Key facts for agents
+
+- Default DB: `.agent-work-ledger/ledger.db`; override with `--db PATH`
+  before the subcommand or `AGENT_WORK_LEDGER_DB`.
+- `ledger experiment-check` exits 0 for allow/warn/block; read `decision`.
+- Confirmation and override issuance are TTY-only user actions; MCP has
+  no confirm tool and no override tool.
+- Hooks always exit 0 and fail open (`{}` on error or malformed input).
+- Writer daemon, PATH shims, Databricks/ADF poller: experimental;
+  poller profiles unvalidated. Consolidator: proposals-only, disabled
+  by default.
+- Scripts: `bash scripts/bootstrap.sh`, `bash scripts/verify.sh`,
+  `bash scripts/e2e.sh`.

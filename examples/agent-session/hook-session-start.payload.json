@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "SessionStart",
+  "session_id": "demo-session-1",
+  "cwd": "/path/to/project",
+  "source": "startup"
+}

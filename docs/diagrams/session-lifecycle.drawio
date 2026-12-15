@@ -1,0 +1,37 @@
+<mxfile host="app.diagrams.net" modified="2026-12-14T00:00:00.000Z" agent="agent-work-ledger docs" version="24.0.0">
+  <diagram id="session-lifecycle" name="Session Lifecycle">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="start" value="SessionStart hook&#xa;startup | resume | clear | compact" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="200" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="resolve" value="Resolve task&#xa; explicit &gt; LEDGER_TASK_ID &gt;&#xa;repo_path &gt; latest active &gt;&#xa;provisional task" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="340" y="200" width="230" height="100" as="geometry"/></mxCell>
+        <mxCell id="ambig" value="Multiple tasks&#xa;match?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="650" y="200" width="170" height="100" as="geometry"/></mxCell>
+        <mxCell id="index" value="Inject task index only&#xa;(never guess a task)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="900" y="60" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="pack" value="Inject resume pack&#xa;quotas + omission counts" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="900" y="200" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="reduced" value="Inject reduced index&#xa;(after compaction)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="900" y="340" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="prompt" value="UserPromptSubmit&#xa;capture prompt&#xa;/decision /reject&#xa;/correction /next markers" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="340" y="440" width="230" height="110" as="geometry"/></mxCell>
+        <mxCell id="pre" value="PreToolUse (Bash)&#xa;guard check" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="650" y="440" width="190" height="90" as="geometry"/></mxCell>
+        <mxCell id="run" value="Command runs&#xa;reservation in_flight&#xa;+ pending record" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="920" y="440" width="220" height="90" as="geometry"/></mxCell>
+        <mxCell id="post" value="PostToolUse /&#xa;PostToolUseFailure&#xa;record outcome" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="920" y="620" width="220" height="90" as="geometry"/></mxCell>
+        <mxCell id="compact" value="PreCompact&#xa;checkpoint event" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="340" y="620" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="end" value="SessionEnd&#xa;event recorded" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="620" width="200" height="80" as="geometry"/></mxCell>
+        <mxCell id="kill" value="Kill switch ON?&#xa;no injection, no blocking" style="rhombus;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="e0" value="check" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="start" target="kill"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e1" value="off" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="kill" target="resolve"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="resolve" target="ambig"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="yes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="ambig" target="index"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="no, startup/resume/clear" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="ambig" target="pack"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="no, source=compact" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="ambig" target="reduced"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="agent works" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="pack" target="prompt"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="Bash tool call" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="prompt" target="pre"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="allow / warn" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="pre" target="run"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e9" value="exit code + stdout" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="run" target="post"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e10" value="next prompt" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="post" target="prompt"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e11" value="context full" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="prompt" target="compact"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e12" value="PostCompact / SessionStart compact" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="compact" target="reduced"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e13" value="session ends" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;fontSize=11;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="post" target="end"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

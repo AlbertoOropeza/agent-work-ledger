@@ -1,0 +1,34 @@
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"db_path\": \"/path/to/project/.agent-work-ledger/ledger.db\", \"kill_switch\": \"off\", \"observe_only\": true, \"counts\": {\"tasks\": 1, \"events\": 3, \"claims\": 1, \"experiments\": 1}, \"metrics\": {\"guard_block\": 1, \"guard_warn\": 0, \"guard_override\": 0, \"degraded_coverage\": 0, \"kill_switch_on\": 0, \"in_flight\": 0, \"unknown_remote\": 0}, \"task_id\": null}"
+      }
+    ],
+    "structuredContent": {
+      "db_path": "/path/to/project/.agent-work-ledger/ledger.db",
+      "kill_switch": "off",
+      "observe_only": true,
+      "counts": {
+        "tasks": 1,
+        "events": 3,
+        "claims": 1,
+        "experiments": 1
+      },
+      "metrics": {
+        "guard_block": 1,
+        "guard_warn": 0,
+        "guard_override": 0,
+        "degraded_coverage": 0,
+        "kill_switch_on": 0,
+        "in_flight": 0,
+        "unknown_remote": 0
+      },
+      "task_id": null
+    },
+    "isError": false
+  }
+}

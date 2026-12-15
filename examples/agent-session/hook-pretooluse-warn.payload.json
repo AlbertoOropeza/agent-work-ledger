@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "demo-session-1",
+  "cwd": "/path/to/project",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "some-unknown-tool --check planner"
+  }
+}
