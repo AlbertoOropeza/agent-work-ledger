@@ -1,11 +1,13 @@
 """Windows-branch tests simulated on any platform + real TCP writer."""
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -22,7 +24,10 @@ from agent_work_ledger.platform_support import (
     venv_script, writer_transport)
 from agent_work_ledger.shims import (install_shims, shim_status,
                                      uninstall_shims, windows_shim_content)
-from agent_work_ledger.writer import (WriterClient, start_writer,
+from agent_work_ledger import writer as writer_module
+from agent_work_ledger.writer import (InvalidWriterEndpoint, WriterClient,
+                                      _probe_endpoint,
+                                      _validate_tcp_endpoint, start_writer,
                                       stop_writer, writer_status)
 
 WIN = "win32"
@@ -168,8 +173,8 @@ class TestTcpWriter(unittest.TestCase):
             self.assertGreater(len(data["token"]), 32)
             client = WriterClient(endpoint)
             self.assertTrue(client.call("ping")["ok"])
-            # wrong token rejected
-            bad = dict(data, token="wrong")
+            # well-formed wrong token rejected by the server
+            bad = dict(data, token="b" * 64)
             bad_path = Path(tmp) / "bad.endpoint.json"
             bad_path.write_text(json.dumps(bad))
             with self.assertRaises(RuntimeError):
@@ -183,6 +188,121 @@ class TestTcpWriter(unittest.TestCase):
         self.assertTrue(stopped["stopped"])
         self.assertFalse(writer_status(db, transport="tcp")["running"])
         self.assertFalse((Path(tmp) / "writer.endpoint.json").exists())
+
+    def test_invalid_tcp_endpoints_are_stale_without_probing(self):
+        valid_token = "a" * 64
+        invalid = [
+            {"host": "127.0.0.1", "port": 1, "token": "x"},
+            {"host": "127.0.0.1", "port": 1, "token": valid_token},
+            {"host": "127.0.0.1", "port": 70000, "token": valid_token},
+            {"host": "127.0.0.1", "port": "49152", "token": valid_token},
+            {"host": "192.0.2.1", "port": 49152, "token": valid_token},
+            {"host": "127.0.0.1", "port": 49152, "token": "short"},
+            {"transport": "unix", "host": "127.0.0.1", "port": 49152,
+             "token": valid_token},
+            ["not", "an", "object"],
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            endpoint = Path(tmp) / "writer.endpoint.json"
+            for payload in invalid:
+                with self.subTest(payload=payload):
+                    with self.assertRaises(InvalidWriterEndpoint):
+                        _validate_tcp_endpoint(payload)
+                    endpoint.write_text(json.dumps(payload))
+                    with mock.patch.object(
+                            writer_module.socket, "socket",
+                            side_effect=AssertionError("must not probe")):
+                        self.assertEqual(
+                            _probe_endpoint(endpoint, "tcp"), "stale")
+                    status = writer_status(
+                        Path(tmp) / "l.db", endpoint, "tcp")
+                    self.assertFalse(status["running"])
+                    self.assertTrue(status["stale"])
+            endpoint.write_text("{not json")
+            self.assertEqual(_probe_endpoint(endpoint, "tcp"), "stale")
+
+    def test_probe_outcomes_refused_timeout_busy_auth_and_running(self):
+        class FakeSocket:
+            outcome = "running"
+
+            def __init__(self, *_args):
+                self.sent = b""
+
+            def settimeout(self, _timeout):
+                pass
+
+            def connect(self, _address):
+                if self.outcome == "refused":
+                    raise ConnectionRefusedError("refused")
+                if self.outcome == "connect-timeout":
+                    raise socket.timeout("connect timed out")
+
+            def sendall(self, data):
+                self.sent = data
+
+            def recv(self, _size):
+                if self.outcome == "response-timeout":
+                    raise socket.timeout("response timed out")
+                if self.outcome == "auth-error":
+                    return b'{"ok": false, "error": "invalid writer token"}\n'
+                return b'{"ok": true, "result": {"ok": true, "pid": 7}}\n'
+
+            def close(self):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                self.close()
+
+        expected = {
+            "refused": "stale",
+            "connect-timeout": "stale",
+            "response-timeout": "busy",
+            "auth-error": "stale",
+            "running": "running",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            endpoint = Path(tmp) / "writer.endpoint.json"
+            endpoint.write_text(json.dumps({
+                "transport": "tcp", "host": "127.0.0.1", "port": 49152,
+                "token": "a" * 64}))
+            for outcome, state in expected.items():
+                with self.subTest(outcome=outcome):
+                    FakeSocket.outcome = outcome
+                    with mock.patch.object(writer_module.socket, "socket",
+                                           FakeSocket):
+                        self.assertEqual(
+                            _probe_endpoint(endpoint, "tcp"), state)
+            FakeSocket.outcome = "response-timeout"
+            with mock.patch.object(writer_module.socket, "socket",
+                                   FakeSocket):
+                status = writer_status(Path(tmp) / "l.db", endpoint, "tcp")
+            self.assertFalse(status["running"])
+            self.assertTrue(status["busy"])
+            self.assertFalse(status["stale"])
+
+    def test_busy_endpoint_is_not_replaced_or_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "l.db"
+            endpoint = Path(tmp) / "writer.endpoint.json"
+            endpoint.write_text(json.dumps({
+                "transport": "tcp", "host": "127.0.0.1", "port": 49152,
+                "token": "a" * 64}))
+            with mock.patch.object(writer_module, "_probe_endpoint",
+                                   return_value="busy"), \
+                    mock.patch.object(writer_module.subprocess, "Popen",
+                                      side_effect=AssertionError(
+                                          "must not spawn")):
+                started = start_writer(db, transport="tcp")
+                stopped = stop_writer(db, transport="tcp")
+            self.assertFalse(started["running"])
+            self.assertTrue(started["busy"])
+            self.assertFalse(started["started"])
+            self.assertFalse(stopped["stopped"])
+            self.assertTrue(stopped["busy"])
+            self.assertTrue(endpoint.exists())
 
 
 class TestConsolidatorEnableFlow(unittest.TestCase):

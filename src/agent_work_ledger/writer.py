@@ -15,6 +15,7 @@ import hmac
 import json
 import os
 import queue
+import re
 import secrets
 import socket
 import subprocess
@@ -64,17 +65,98 @@ def _execute(ledger: Ledger, op: str, args: dict):
     return getattr(ledger, op)(**args)
 
 
-def _probe_endpoint(endpoint: Path, transport: str) -> str:
-    """running | busy | stale. A connectable socket whose ping times out
-    is a live, loaded writer — never unlink it as stale (that was the
-    start/status race behind empty e2e output)."""
+class InvalidWriterEndpoint(ValueError):
+    """Endpoint file could not have been written by a current writer."""
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
+_TOKEN_RE = re.compile(r"[0-9a-fA-F]{32,}\Z")
+
+
+def _validate_tcp_endpoint(data) -> dict:
+    """Validate writer.endpoint.json before trusting or probing it.
+
+    A stale/hand-written endpoint (for example port 1 with token "x")
+    must be replaced, never probed: on Windows, connecting to a dead
+    privileged port can time out instead of refusing, and a timeout
+    alone is not evidence of a live writer.
+    """
+    if not isinstance(data, dict):
+        raise InvalidWriterEndpoint("writer endpoint must be a JSON object")
+    if data.get("transport", "tcp") != "tcp":
+        raise InvalidWriterEndpoint("writer endpoint transport is not tcp")
+    host = data.get("host", "127.0.0.1")
+    if host not in _LOOPBACK_HOSTS:
+        raise InvalidWriterEndpoint("writer endpoint host is not loopback")
+    port = data.get("port")
+    if isinstance(port, bool) or not isinstance(port, int) \
+            or not 1024 <= port <= 65535:
+        raise InvalidWriterEndpoint("writer endpoint port is invalid")
+    token = data.get("token")
+    if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
+        raise InvalidWriterEndpoint("writer endpoint token is invalid")
+    return {"host": host, "port": port, "token": token}
+
+
+def _read_tcp_endpoint(path: Path) -> dict:
     try:
-        WriterClient(endpoint, timeout=2.0, transport=transport).call("ping")
-        return "running"
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise InvalidWriterEndpoint(
+            f"writer endpoint is unreadable: {exc}") from exc
+    return _validate_tcp_endpoint(data)
+
+
+def _probe_endpoint(endpoint: Path, transport: str) -> str:
+    """running | busy | stale.
+
+    ``running`` requires an authenticated ping response. ``busy`` means
+    only that a valid endpoint accepted a connection but the ping
+    response timed out; it is not proof of a healthy writer, so status
+    must not report it as running, but start/stop must not unlink it
+    either. Invalid endpoint files, refused connections, TCP connect
+    timeouts, malformed responses, and token rejection are ``stale``.
+    """
+    if transport == "tcp":
+        try:
+            _read_tcp_endpoint(endpoint)
+        except InvalidWriterEndpoint:
+            return "stale"
+    client = WriterClient(endpoint, timeout=2.0, transport=transport)
+    try:
+        sock, token = client._connect()
     except (TimeoutError, socket.timeout):
-        return "busy"
+        # TCP: a valid loopback endpoint that cannot even connect is
+        # dead/filtered, not busy. Unix: connect timeout implies a
+        # live socket with a full backlog.
+        return "stale" if transport == "tcp" else "busy"
     except (OSError, ConnectionError, RuntimeError, ValueError, KeyError):
         return "stale"
+    with sock:
+        request = {"op": "ping", "args": {}, "priority": "guard"}
+        if token:
+            request["token"] = token
+        try:
+            sock.sendall((json.dumps(request) + "\n").encode())
+            data = b""
+            while not data.endswith(b"\n"):
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        except (TimeoutError, socket.timeout):
+            return "busy"
+        except (OSError, ConnectionError):
+            return "stale"
+    try:
+        response = json.loads(data)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return "stale"
+    if isinstance(response, dict) and response.get("ok") is True \
+            and isinstance(response.get("result"), dict) \
+            and response["result"].get("ok") is True:
+        return "running"
+    return "stale"
 
 
 class WriterServer:
@@ -215,17 +297,15 @@ class WriterClient:
 
     def _connect(self):
         if self.transport == "tcp":
-            endpoint = json.loads(
-                Path(self.socket_path).read_text(encoding="utf-8"))
+            endpoint = _read_tcp_endpoint(Path(self.socket_path))
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.settimeout(self.timeout)
             try:
-                sock.connect((endpoint.get("host", "127.0.0.1"),
-                              int(endpoint["port"])))
+                sock.connect((endpoint["host"], endpoint["port"]))
             except OSError:
                 sock.close()
                 raise
-            return sock, endpoint.get("token")
+            return sock, endpoint["token"]
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(self.timeout)
         try:
@@ -274,7 +354,9 @@ def writer_status(db_path, socket_path=None, transport=None,
             result = {}
         return {"running": True, **base, **(result or {})}
     if state == "busy":
-        return {"running": True, "busy": True, **base}
+        return {"running": False, "busy": True, "stale": False, **base,
+                "error": "endpoint accepted a connection but the "
+                         "authenticated ping timed out"}
     return {"running": False, **base, "stale": True,
             "error": "endpoint present but not answering"}
 
@@ -306,6 +388,10 @@ def start_writer(db_path, socket_path=None, transport=None,
     for attempt in range(2):
         status = writer_status(db_path, endpoint, chosen, platform_name)
         if status["running"]:
+            return {**status, "started": False}
+        if status.get("busy"):
+            # Connectable but unauthenticated/unresponsive: replacing it
+            # could orphan a live writer. Report busy, never spawn over it.
             return {**status, "started": False}
         try:
             endpoint.parent.mkdir(parents=True, exist_ok=True)
@@ -343,6 +429,8 @@ def start_writer(db_path, socket_path=None, transport=None,
             status = writer_status(db_path, endpoint, chosen, platform_name)
             if status["running"]:
                 return {**status, "started": True, "pid": proc.pid}
+            if status.get("busy") and proc.poll() is None:
+                return {**status, "started": True, "pid": proc.pid}
             if proc.poll() is not None:
                 last_error = (f"writer exited with code {proc.returncode} "
                               f"on attempt {attempt + 1}")
@@ -361,6 +449,10 @@ def stop_writer(db_path, socket_path=None, transport=None,
                                          platform_name)
     if not endpoint.exists():
         return {"running": False, "stopped": False, "transport": chosen}
+    if _probe_endpoint(endpoint, chosen) == "busy":
+        return {"running": False, "stopped": False, "busy": True,
+                "transport": chosen,
+                "error": "endpoint is busy; not removing it"}
     try:
         WriterClient(endpoint, timeout=2.0,
                      transport=chosen).call("shutdown", priority="guard")
