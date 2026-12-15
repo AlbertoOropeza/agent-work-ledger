@@ -14,7 +14,9 @@ exact repeats before they burn tokens, time, or cloud spend again.
 > means unknown.
 
 **Status: alpha, honest scorecard included.** Fit for the original problem
-≈ **8/10**; ready to depend on daily ≈ **6.5/10** — see
+≈ **8/10**; ready to depend on daily ≈ **7/10** (Windows CI observed
+green in [run 3](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49586698809);
+full matrix not yet green — macOS 3.12/3.13 cancelled while queued) — see
 [docs/readiness.md](docs/readiness.md) for what is validated,
 what is only simulated, and what would earn a 9. No LLM consolidator in the
 core, no network egress by default, Python ≥ 3.11, standard library only,
@@ -214,7 +216,9 @@ the difference between "the agent was told" and "the repeat didn't run."
 this is evidence. Keep both.
 
 **Windows?** Supported (TCP-loopback writer, `.cmd` shims, PowerShell
-scripts) — but a real-Windows first run is still an open validation item.
+scripts) and observed green on real windows-latest CI runners
+(Python 3.11/3.12/3.13, parse + verify + e2e). A first run on a user's
+own Windows machine is still an open validation item.
 Start at [docs/windows-quickstart.md](docs/windows-quickstart.md).
 
 **How do I remove it?** Kill switch first, then remove the hook/MCP entries
@@ -229,8 +233,11 @@ check `ledger --help`.
 - Writer, shims, and poller are experimental; no Databricks/ADF profile is
   declared correct before real-environment validation. Emulator results are
   not cloud results.
-- Cline payloads are simulated; real Windows and green CI are not yet
-  observed. Full matrix: [docs/readiness.md](docs/readiness.md).
+- Cline payloads are simulated. Windows and Ubuntu CI are observed
+  green and macOS 3.11 is green, but the full 9-job matrix is not yet
+  observed green in one run (macOS 3.12/3.13 cancelled while queued),
+  and no user's own Windows machine has run it yet.
+  Full matrix: [docs/readiness.md](docs/readiness.md).
 - TTY gates stop routine self-confirmation, not a same-user attacker.
 - It cannot prove a negative: unknown identity means unknown.
 

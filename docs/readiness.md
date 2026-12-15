@@ -2,16 +2,18 @@
 
 An honest, evidence-graded answer to "can I depend on this yet?" — updated
 as evidence lands, never as enthusiasm rises. Last assessed: **2026-12-15**,
-after CI run 2 and the Windows TCP-writer endpoint fix. Scores did
-not move: Ubuntu CI is observed green, but decisive real-world evidence
-(pilot, live Claude Code, green Windows/macOS CI) still does not exist.
+after CI run 3. Ready-to-depend moved **6.5 → 7.0**: Windows CI is now
+observed green on real windows-latest runners. Fit stayed at 8. The
+decisive remaining evidence is still missing: a real pilot, a live
+Claude Code hook session, and a fully green CI matrix (macOS 3.12/3.13
+were cancelled while queued in run 3, so they produced no evidence).
 
 ## Scores
 
 | Dimension | Score | Meaning |
 |---|---|---|
 | Fit for the original problem | **≈ 8/10** | Directly targets agent-maintained-JSON token waste, memory left to the model, and next-day repetition: automatic capture, deterministic resume, interceptive guard, evidence-scoped claims. |
-| Ready to depend on daily | **≈ 6.5/10** | Core is tested locally, but the decisive evidence — a real multi-day pilot, a live Claude Code hook session, a real Windows run, green CI — does not exist yet. |
+| Ready to depend on daily | **≈ 7/10** | Core is tested locally and Windows/Ubuntu CI plus macOS 3.11 are observed green, but the decisive evidence — a real multi-day pilot, a live Claude Code hook session, a first run on a user's own Windows machine, and a fully green CI matrix — does not exist yet. |
 
 These are judgment scores anchored to the evidence table below, not
 percentages, benchmarks, or marketing. A score only moves when a row below
@@ -42,19 +44,19 @@ implemented at most, no external surface has confirmed it.
 
 | Area | Grade | Evidence | Gap |
 |---|---|---|---|
-| Core capture / resume / guard / claims | Validated (local) + Ubuntu CI | Unit + e2e suite green locally (188 tests incl. wiring/CI regressions, verify + e2e green 2026-12-15), Ubuntu CI matrix green in run 2, simulated multi-day scenarios, dogfood + stability reports; claim transition/evidence/sync-config/metrics wired end-to-end in tests | No real multi-day pilot yet |
+| Core capture / resume / guard / claims | Validated (local) + Ubuntu CI | Unit + e2e suite green locally (188 tests incl. wiring/CI regressions, verify + e2e green 2026-12-15), Ubuntu CI matrix green in runs 2–3, Windows CI matrix green and macOS 3.11 green in run 3, simulated multi-day scenarios, dogfood + stability reports; claim transition/evidence/sync-config/metrics wired end-to-end in tests | No real multi-day pilot yet |
 | Secret redaction, kill switch, fail-open guard | Validated (local) | Hardening tests; degraded-coverage events recorded | Adversarial review welcome |
 | Confirmation / override TTY gates | Validated (local) | Non-TTY, piped, and env-token paths fail closed in tests | Not a same-OS-user security boundary (by design, documented) |
 | OpenCode MCP | Validated | Real client connected (opencode 1.19.6, `mcp list` OK) | OpenCode plugin hooks/resume injection still best-effort; V2 plugin API not ported |
 | Claude Code config / MCP | Partially validated | Real CLI 2.1.347 doctor OK | MCP pending user approval; live hook session needs auth — hooks firing in a real session unobserved |
 | Cline adapter | Simulated | Payload fixtures from public docs; defensive, fail-open | Real Cline run unvalidated; field names may drift |
-| PowerShell scripts | Observed (CI, partial) | pwsh 7.4.6 on Linux parse + run; windows-latest CI runs executed verify/e2e scripts on real Windows | Run 2 Windows verify still failed one test (see CI row); green Windows run pending rerun. PATHEXT/TTY/execution policy on a user machine unproven |
-| Writer daemon / PATH shims / poller | Simulated + local + CI-observed failures | Local tests, fail-open import paths, priority lanes; CI exposed Windows shim streaming, macOS AF_UNIX path-length, writer start race, and stale TCP endpoint misclassified as busy — root-cause fixes landed locally with regressions (188 tests) | Experimental; latest Windows fix not yet observed green in CI; real-tool behavior unproven |
+| PowerShell scripts | Observed (CI) | pwsh 7.4.6 on Linux parse + run; [CI run 3](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49586698809) windows-latest Python 3.11/3.12/3.13 all passed PowerShell parse, `verify (Windows)`, and `e2e (Windows)` on real Windows runners | PATHEXT/TTY/execution policy on a user's own machine still unproven |
+| Writer daemon / PATH shims / poller | Simulated + local + CI-observed | Local tests, fail-open import paths, priority lanes; CI exposed Windows shim streaming, macOS AF_UNIX path-length, writer start race, and stale TCP endpoint misclassified as busy — root-cause fixes with regressions (188 tests) are now observed green on Windows CI and macOS 3.11 in run 3 | Experimental; real-tool (Databricks/ADF/BigQuery CLI) behavior unproven; macOS 3.12/3.13 CI unobserved |
 | Databricks shapes | Emulator-validated | MiniLake 1.9.3 + Databricks CLI/SDK submit/run/get/cancel shapes | Real Databricks unvalidated; emulator ≠ cloud |
 | BigQuery shapes | Emulator-validated | goccy/bigquery-emulator v0.6.1 query/jobs insert/get/cancel | Real BigQuery unvalidated |
 | ADF | Simulated | cloudemu factory create/read only; pipeline-run sub-resources unavailable | ADF pipeline-run lifecycle unvalidated anywhere |
 | Azure Storage | Emulator smoke | Azurite blob smoke green | Not a ledger surface; context only |
-| CI | Ubuntu green; Windows red; macOS unobserved in run 2 | [Run 1](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49571272742) (2026-12-15): Windows/macOS verify failed, Ubuntu 3.12 e2e flaked. Run 2 after fixes: Ubuntu matrix all green; macOS jobs cancelled while queued (no evidence either way); Windows verify ran 185 tests with 1 failure and 3 skipped — `test_tcp_writer_lifecycle_and_token` kept a stale endpoint (`port: 1`, token `"x"`) because a Windows connect timeout was classified as a busy writer. Endpoint schema/token/port validation, refused-vs-busy probe separation, and authenticated-ping-only `running` status landed locally with regressions (188 tests, verify + e2e green) | Windows/macOS not observed green yet; next push must rerun all matrix jobs |
+| CI | Windows + Ubuntu green; macOS partial | [Run 1](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49571272742) (2026-12-15): Windows/macOS verify failed, Ubuntu 3.12 e2e flaked. Run 2 after fixes: Ubuntu matrix all green; macOS cancelled while queued; Windows verify 185 tests, 1 failure (stale TCP endpoint misclassified as busy), 3 skipped. [Run 3](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49586698809) at head `d5acc3b`: **Windows 3.11/3.12/3.13 all success** including PowerShell parse, verify, and e2e; **Ubuntu 3.11/3.12/3.13 all success**; **macOS 3.11 success**; macOS 3.12/3.13 **cancelled while queued with no steps run and no runner assigned** — infrastructure cancellation, no evidence either way | Full 9-job matrix not yet observed green in one run; macOS 3.12/3.13 need a rerun that actually executes |
 | Packaging / distribution | Wired (local) | `pyproject.toml` metadata, changelog, templates, release checklist; version 0.2.0 unified across manifest/`__init__`/pyproject | No published release, no PyPI package |
 | Lifecycle tooling (setup profiles, uninstall, doctor --fix, import/export, completion, backup/restore, integrity, privacy) | Validated (local) | 15 product tests + 34 maintenance tests; fresh-copy bootstrap/setup/doctor/integrity/backup/export drill green | Real Windows and live-client lifecycle still unproven |
 
@@ -71,9 +73,14 @@ matrix), [windows-testing.md](windows-testing.md),
 2. **One live Claude Code session** with hooks firing end-to-end
    (SessionStart injection, PreToolUse block, PostToolUse capture,
    compaction resume) — needs an authenticated session.
-3. **Real Windows first run** — bootstrap, setup, doctor, one blocked
-   duplicate, kill switch; PATHEXT/`.cmd`/TTY/execution-policy realities.
-4. **Green CI observed** on the pushed workflow, all three OSes (Ubuntu green in run 2; Windows fix and macOS rerun pending).
+3. **First run on a user's own Windows machine** — CI runners are now
+   observed green (run 3), but bootstrap, setup, doctor, one blocked
+   duplicate, and kill switch on a real user profile, with its
+   PATHEXT/`.cmd`/TTY/execution-policy realities, remain unproven.
+4. **Fully green CI matrix in one run** — run 3 observed Windows and
+   Ubuntu fully green plus macOS 3.11; macOS 3.12/3.13 were cancelled
+   while queued (no runner, no steps), so the 9-job matrix is not yet
+   observed green.
 5. **Real Cline run** (and OpenCode plugin hooks) to retire simulated
    payloads.
 6. **Lifecycle drills** — uninstall leaves a clean tree, backup → restore
@@ -110,8 +117,8 @@ All of the following, with evidence linked from this file:
 
 - [ ] Pilot passes most criteria above, on a personal project, safe profile
 - [ ] Live Claude Code hook session observed end-to-end
-- [ ] Real Windows smoke checklist passed on physical/VM Windows
-- [ ] CI green on Linux/macOS/Windows × supported Pythons, badge earned (Ubuntu green in run 2; Windows/macOS rerun pending)
+- [ ] Windows smoke checklist passed on a user's physical/VM Windows (CI windows-latest green in run 3 is necessary, not sufficient)
+- [ ] CI green on Linux/macOS/Windows × supported Pythons in one run, badge earned (run 3: Windows + Ubuntu full green, macOS 3.11 green, macOS 3.12/3.13 cancelled queued)
 - [ ] Cline validated against a real run, or explicitly de-scoped
 - [x] Uninstall + backup/restore/integrity drills pass from a clean copy (local Linux)
 - [ ] One tagged release cut via [release-checklist.md](release-checklist.md),
