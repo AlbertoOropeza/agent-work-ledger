@@ -1,6 +1,7 @@
 """Deterministic resume pack with explicit quotas and omission counts."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .core import Ledger
@@ -23,6 +24,77 @@ def _section(title: str, items: list[str], total: int) -> tuple[list[str], int]:
     return lines, omitted
 
 
+def _age_label(started_at: str | None) -> str:
+    if not started_at:
+        return "age unknown"
+    try:
+        started = datetime.fromisoformat(started_at)
+    except ValueError:
+        return "age unknown"
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    hours = (datetime.now(timezone.utc) - started).total_seconds() / 3600
+    if hours < 4:
+        return f"{hours:.1f}h old"
+    if hours < 24:
+        return f"{hours:.0f}h old; check remote state"
+    if hours < 24 * 7:
+        return f"{hours / 24:.1f}d old; stale unknown, verify before repeating"
+    return f"{hours / 24:.0f}d old; very stale, treat as unknown not completed"
+
+
+def _in_flight_label(e: dict) -> str:
+    label = f"[{e['experiment_id']}] {e['status']}"
+    if e.get("remote_state"):
+        label += f" remote={e['remote_state']}"
+    if e.get("remote_run_id"):
+        label += f" run={e['remote_run_id']}"
+    if e.get("run_id_extraction_failed"):
+        label += " run_id_extraction_failed"
+    label += f" ({_age_label(e.get('started_at'))}): {e['command']}"
+    return label
+
+
+def build_reduced_index(ledger: Ledger, task_id: str) -> str:
+    """Post-compaction reduced index: enough to not lose the thread."""
+    task = ledger.get_task(task_id)
+    if not task:
+        return f"# Ledger index\nUnknown task {task_id}."
+    claims = ledger.list_claims(task_id=task_id, limit=200)
+    experiments = ledger.list_experiments(task_id=task_id, limit=200)
+    rejected = [c for c in claims if c["status"] == "rejected"][:3]
+    in_flight = [e for e in experiments if e["status"] in ("in_flight", "submitted")]
+    completed = [e for e in experiments if e["status"] in ("completed", "failed")
+                 and e["identity_confidence"] == "exact"][:5]
+    lines = [f"# Ledger index: {task['title']}",
+             f"Task: {task_id}  Status: {task['status']}",
+             f"Primary next action: {task.get('next_action') or '(none recorded)'}"]
+    if rejected:
+        lines.append("Rejected (do not repropose unchanged): "
+                     + "; ".join(c["statement"] for c in rejected))
+    if in_flight:
+        lines.append("In-flight/submitted: "
+                     + "; ".join(_in_flight_label(e) for e in in_flight[:5]))
+    if completed:
+        lines.append("Do not repeat unchanged: "
+                     + "; ".join(e["command"] for e in completed))
+    lines.append("Full context: `ledger resume` / ledger_status / ledger_search.")
+    return redact("\n".join(lines))
+
+
+def build_task_index(ledger: Ledger, candidates: list[str]) -> str:
+    lines = ["# Ledger task index",
+             "Multiple active tasks match this workspace. "
+             "Set LEDGER_TASK_ID or pass task_id explicitly; "
+             "not guessing which resume pack to inject."]
+    for task_id in candidates[:10]:
+        task = ledger.get_task(task_id)
+        if task:
+            lines.append(f"- [{task_id}] {task['title']} "
+                         f"next: {task.get('next_action') or '(none)'}")
+    return redact("\n".join(lines))
+
+
 def build_resume_pack(ledger: Ledger, task_id: str,
                       overflow_dir: str | Path | None = None) -> str:
     task = ledger.get_task(task_id)
@@ -38,7 +110,9 @@ def build_resume_pack(ledger: Ledger, task_id: str,
                      + [e["text"] for e in blocker_events])
     rejected = [c for c in claims if c["status"] == "rejected"]
     hypotheses = [c for c in claims if c["status"] in ("proposed", "testing",
-                                                       "needs_interpretation")]
+                                                       "needs_interpretation")
+                  and not (c["origin_type"] == "marker"
+                           and c["confirmation_scope"] == "none")]
     decisions = [c for c in claims
                  if c["origin_type"] == "marker" and c["status"] != "rejected"]
     supported = [c for c in claims if c["status"] == "supported"]
@@ -73,10 +147,7 @@ def build_resume_pack(ledger: Ledger, task_id: str,
           f"evidence={c['evidence_level']}: {c['statement']}"
           for c in supported[:MAX_EVIDENCE]], len(supported)),
         ("In-flight / submitted experiments",
-         [f"[{e['experiment_id']}] {e['status']}"
-          f"{' remote=' + str(e['remote_state']) if e['remote_state'] else ''}"
-          f"{' run=' + str(e['remote_run_id']) if e['remote_run_id'] else ''}: "
-          f"{e['command']}" for e in in_flight], len(in_flight)),
+         [_in_flight_label(e) for e in in_flight[:10]], len(in_flight)),
         ("Exact experiments not to repeat unchanged",
          [f"[{e['experiment_id']}] {e['outcome_class']}: {e['command']}"
           for e in completed[:MAX_EVIDENCE]], len(completed)),
@@ -124,6 +195,14 @@ def build_overflow_brief(ledger: Ledger, task_id: str) -> str:
         lines.append(f"- [{exp['experiment_id']}] {exp['status']} "
                      f"{exp['outcome_class'] or ''} "
                      f"confidence={exp['identity_confidence']}: {exp['command']}")
+    unknown = [e for e in ledger.list_experiments(task_id=task_id, limit=200)
+               if e["status"] == "submitted" and e["remote_state"] == "unknown"]
+    if unknown:
+        lines.append("\n## Unknown remote state (verify; not completed)")
+        for exp in unknown:
+            lines.append(f"- {_in_flight_label(exp)}")
+    status = ledger.status(task_id)
+    lines.append(f"\n## Guard metrics\n{status.get('metrics', {})}")
     lines.append("\n## Recent events")
     for event in ledger.recent_events(task_id=task_id, limit=100):
         lines.append(f"- {event['created_at']} {event['event_type']}: {event['text']}")

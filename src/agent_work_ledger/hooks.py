@@ -6,9 +6,10 @@ Any internal error allows execution and records degraded coverage when possible.
 from __future__ import annotations
 
 import re
+import time
 
 from .core import DEFAULT_USER, Ledger
-from .resume import build_resume_pack
+from .resume import build_reduced_index, build_resume_pack, build_task_index
 
 _MARKER = re.compile(r"^/(decision|reject|correction|next)\s+(.+)$", re.M)
 _CORRECTION_HINTS = re.compile(
@@ -37,10 +38,21 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
     event = payload.get("hook_event_name") or payload.get("hookEventName") or ""
     session_id = payload.get("session_id") or "session_unknown"
     cwd = payload.get("cwd")
-    task_id = ledger.resolve_task(payload.get("task_id"), cwd=cwd)
+    task_info = ledger.resolve_task_info(payload.get("task_id"), cwd=cwd)
+    task_id = task_info["task_id"]
+    parent_session_id = payload.get("parent_session_id") or payload.get("parentSessionId")
+    root_session_id = payload.get("root_session_id") or payload.get("rootSessionId")
+    actor_type = payload.get("actor_type") or ("subagent" if parent_session_id else "main")
     ledger.ensure_session(session_id, task_id=task_id,
-                          parent_session_id=payload.get("parent_session_id"),
-                          root_session_id=payload.get("root_session_id"))
+                          parent_session_id=parent_session_id,
+                          root_session_id=root_session_id,
+                          actor_type=actor_type,
+                          agent_actor_id=payload.get("agent_actor_id", "system"))
+    # Resolve effective family root for guard decisions.
+    row = ledger.conn.execute(
+        "SELECT root_session_id FROM sessions WHERE session_id=?",
+        (session_id,)).fetchone()
+    family_root = row[0] if row and row[0] else session_id
     kill = ledger.kill_switch_on
 
     if event == "SessionStart":
@@ -49,6 +61,10 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                          task_id=task_id, session_id=session_id)
         if kill:
             return {}
+        if task_info.get("ambiguous"):
+            return _context(build_task_index(ledger, task_info["candidates"]))
+        if payload.get("source") == "compact":
+            return _context(build_reduced_index(ledger, task_id))
         return _context(build_resume_pack(ledger, task_id))
 
     if event == "UserPromptSubmit":
@@ -90,8 +106,22 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                 ledger.add_event("tool_call_observed", command,
                                  task_id=task_id, session_id=session_id)
             return {}
+        # Fail-open timeout simulation/budget: a slow guard must not break work.
+        delay_ms = float(payload.get("_simulate_guard_delay_ms") or 0)
+        if delay_ms:
+            time.sleep(min(delay_ms, 1000) / 1000)
+        budget_ms = float(ledger.get_setting("guard_budget_ms", "150") or 150)
+        started = time.perf_counter()
         decision = ledger.check_experiment(
-            command, task_id=task_id, root_session_id=session_id, cwd=cwd)
+            command, task_id=task_id, root_session_id=family_root, cwd=cwd)
+        elapsed_ms = (time.perf_counter() - started) * 1000 + delay_ms
+        if elapsed_ms > budget_ms:
+            ledger.add_event(
+                "degraded_coverage",
+                f"Guard exceeded {budget_ms:.0f}ms budget "
+                f"({elapsed_ms:.0f}ms); failing open for: {command}",
+                task_id=task_id, session_id=session_id)
+            return {}
         if decision["decision"] == "block":
             ledger.add_event("guard_block",
                              f"Blocked duplicate: {command} ({decision['reason']})",
@@ -107,10 +137,10 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         # Allowed: create reservation + pending coordination record.
         experiment = ledger.record_experiment(
             command, task_id=task_id, session_id=session_id,
-            root_session_id=session_id, cwd=cwd, status="in_flight")
+            root_session_id=family_root, cwd=cwd, status="in_flight")
         ledger.create_pending(experiment["experiment_id"],
                               experiment["identity_hash"], task_id=task_id,
-                              session_id=session_id, root_session_id=session_id)
+                              session_id=session_id, root_session_id=family_root)
         _transition_linked_claims(ledger, command, experiment)
         if decision["decision"] == "warn":
             ledger.add_event("guard_warn",
@@ -139,7 +169,7 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                 return {}
             experiment = ledger.record_experiment(
                 tool_input["command"], task_id=task_id, session_id=session_id,
-                root_session_id=session_id, cwd=cwd,
+                root_session_id=family_root, cwd=cwd,
                 exit_code=exit_code, stdout=stdout,
                 stderr=str(payload.get("error") or ""))
             ledger.add_event(
@@ -154,16 +184,19 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         return {}
 
     if event == "PreCompact":
-        ledger.add_event("compaction_checkpoint",
-                         f"PreCompact ({payload.get('trigger', 'auto')}); "
-                         "resume pack regenerated",
-                         task_id=task_id, session_id=session_id)
+        task = ledger.get_task(task_id) or {}
+        ledger.add_event(
+            "compaction_checkpoint",
+            f"PreCompact ({payload.get('trigger', 'auto')}); "
+            f"next_action={task.get('next_action') or '(none)'}; "
+            "reduced index will be reinjected",
+            task_id=task_id, session_id=session_id)
         return {}
 
     if event == "PostCompact":
         if kill:
             return {}
-        return _context(build_resume_pack(ledger, task_id))
+        return _context(build_reduced_index(ledger, task_id))
 
     if event == "SessionEnd":
         ledger.add_event("session_end", f"Session {session_id} ended",

@@ -12,8 +12,9 @@ import re
 import shlex
 import unicodedata
 from dataclasses import dataclass, field
+from pathlib import Path
 
-NORMALIZER_VERSION = 1
+NORMALIZER_VERSION = 2
 
 LEDGER_CONTROL_VARS = {
     "LEDGER_OVERRIDE",
@@ -111,6 +112,9 @@ def _canonical_path(token: str, cwd: str) -> tuple[str, bool]:
         return token, True
     selector = ""
     base = token
+    prefix = ""
+    if base.startswith("@") and len(base) > 1:
+        prefix, base = "@", base[1:]
     if "::" in token:
         base, _, sel = token.partition("::")
         selector = "::" + sel
@@ -121,7 +125,7 @@ def _canonical_path(token: str, cwd: str) -> tuple[str, bool]:
         path = os.path.realpath(path)
     if len(path) > 1 and path.endswith("/"):
         path = path.rstrip("/")
-    return path + selector, exists
+    return prefix + path + selector, exists
 
 
 def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, str | None]:
@@ -131,6 +135,10 @@ def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, 
     tool = os.path.basename(tokens[0])
     tool = _ALIASES.get(tool, tool)
     rest = tokens[1:]
+    # `python -m pytest ...` and `pytest ...` are the same experiment.
+    if tool in ("python", "python3") and len(rest) >= 2 and rest[0] == "-m" \
+            and os.path.basename(rest[1]) in ("pytest", "py.test"):
+        tool, rest = "pytest", rest[2:]
     confidence = "exact"
     canonical_rest: list[str] = []
     for tok in rest:
@@ -236,7 +244,41 @@ def normalize_command(command: str, cwd: str | None = None) -> NormalizedCommand
                                  reason="no executable segment")
     confidence = "probable" if "probable" in confidences else "exact"
     canonical = [tok for seg in segments for tok in seg]
-    identity = {"segments": segments, "env": env, "v": NORMALIZER_VERSION}
+    # Code identity: hash existing files named in argv plus declared_paths
+    # from .ledger.yaml, so editing code makes a rerun a new experiment
+    # instead of a false exact duplicate.
+    file_hashes: dict[str, str] = {}
+    candidates = []
+    for tok in canonical:
+        base = tok[1:] if tok.startswith("@") else tok
+        base = base.split("::")[0]
+        if os.path.isfile(base):
+            candidates.append(base)
+    config_path = os.path.join(cwd, ".ledger.yaml")
+    if os.path.isfile(config_path):
+        try:
+            in_declared = False
+            for line in Path(config_path).read_text(encoding="utf-8").splitlines():
+                if line.startswith("declared_paths:"):
+                    in_declared = True
+                    continue
+                if in_declared:
+                    stripped = line.strip()
+                    if stripped.startswith("- "):
+                        candidates.append(os.path.join(cwd, stripped[2:].strip("'\"")))
+                    elif stripped and not line.startswith((" ", "\t")):
+                        in_declared = False
+        except OSError:
+            pass
+    for path in sorted(set(candidates)):
+        try:
+            if os.path.isfile(path) and os.path.getsize(path) <= 1_000_000:
+                file_hashes[os.path.realpath(path)] = hashlib.sha256(
+                    Path(path).read_bytes()).hexdigest()[:16]
+        except OSError:
+            confidence = "probable"
+    identity = {"segments": segments, "env": env, "files": file_hashes,
+                "v": NORMALIZER_VERSION}
     return NormalizedCommand(
         canonical_argv=canonical,
         identity_hash=_hash(identity),

@@ -9,9 +9,12 @@ repetition. The deterministic projection remembers. The database proves it.
 The agent proposes, the user confirms, the system versions. A remote submit
 is not a completed experiment. Unknown identity means unknown.**
 
-Phase 1: capture + SQLite/FTS5 + deterministic resume pack + claims with
+Phase 1–3: capture + SQLite/FTS5 + deterministic resume pack (quotas,
+overflow, reduced post-compaction index, unknown-remote aging) + claims with
 evidence/scope + deterministic outcome classifier + Claude Code hooks +
-MCP query server + secret redaction + kill switch / fail-open guard.
+interceptive guard (exact-duplicate blocking, one-time user overrides,
+reservation TTL/heartbeat, cross-family blocking) + MCP query server +
+secret redaction + kill switch / fail-open guard.
 
 No LLM consolidator in v1. Python >= 3.11, standard library only,
 Linux/macOS (Windows out of scope for v1).
@@ -41,7 +44,8 @@ ledger task-create "Fix batch planner" --next "Run late-partition test"
 ledger claim-add "Late partitions do not advance the watermark" --scope unit
 ledger experiment-record "pytest tests/test_batch_planner.py -q" --exit-code 0
 ledger experiment-check "pytest -q tests/test_batch_planner.py"   # exact duplicate -> block
-ledger resume
+ledger sync-config          # sync claim_tests from .ledger.yaml
+ledger resume               # --overflow / --reduced also available
 ledger search "watermark"
 ```
 
@@ -87,6 +91,18 @@ Tools: `ledger_status`, `ledger_search`, `ledger_experiment_check`,
 `ledger_link_claim_test`, `ledger_request_confirmation`. Responses are
 capped and structured.
 
+## Overrides
+
+Exact-duplicate blocks can be overridden once, by the user only:
+
+```bash
+ledger override-issue "pytest -q tests/test_batch_planner.py"  # TTY required
+LEDGER_OVERRIDE=<token> pytest -q tests/test_batch_planner.py  # consumed once
+```
+
+Tokens are bound to experiment identity + task, expire, and are stored hashed.
+The agent cannot issue its own override (non-TTY issuance fails).
+
 ## Kill switch
 
 ```bash
@@ -103,6 +119,7 @@ See `examples/.ledger.yaml` and `ledger check-config`.
 
 - `docs/spec.md` — consolidated specification
 - `docs/testing.md` — simulation and test plan
+- `docs/dogfood-report.md` — empirical dogfood findings and metrics
 
 ## Tests
 
@@ -110,7 +127,7 @@ See `examples/.ledger.yaml` and `ledger check-config`.
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-## Limitations (Phase 1)
+## Limitations
 
 - Single-writer daemon, PATH shims, and the Databricks/ADF poller are later
   phases; async submit parsing exists but no tool profile is declared

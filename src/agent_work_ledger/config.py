@@ -1,7 +1,7 @@
-"""Minimal .ledger.yaml reading for Phase 1 (no YAML dependency).
+"""Minimal .ledger.yaml reading (no YAML dependency).
 
-Supports the subset used in examples/.ledger.yaml: top-level lists of scalars
-(declared_paths, watch_paths) and experiment matcher names.
+Supports the documented subset: scalar lists (declared_paths, watch_paths,
+matchers), experiment_matchers, and claim_tests blocks with scalar fields.
 """
 from __future__ import annotations
 
@@ -9,30 +9,62 @@ import re
 from pathlib import Path
 
 
+def _scalar(value: str) -> str:
+    return value.strip().strip("'\"")
+
+
 def parse_ledger_yaml(text: str) -> dict:
-    config: dict = {"declared_paths": [], "watch_paths": [], "matchers": []}
+    config: dict = {"declared_paths": [], "watch_paths": [], "matchers": [],
+                    "claim_tests": [], "project": None}
     current_list: str | None = None
+    current_claim: dict | None = None
     for raw in text.splitlines():
         line = raw.rstrip()
         if not line.strip() or line.strip().startswith("#"):
             continue
-        top = re.match(r"^([A-Za-z_][\w-]*):\s*$", line)
-        if top:
-            key = top.group(1)
-            current_list = key if key in ("declared_paths", "watch_paths") else None
+        top = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
+        if top and not line.startswith((" ", "\t")):
+            key, value = top.group(1), top.group(2)
+            current_claim = None
+            if key in ("declared_paths", "watch_paths", "matchers",
+                       "experiment_matchers"):
+                current_list = "matchers" if key == "experiment_matchers" else key
+            elif key == "claim_tests":
+                current_list = "claim_tests"
+            else:
+                current_list = None
+                if key == "project" and value:
+                    config["project"] = _scalar(value)
             continue
+        if current_list == "claim_tests":
+            item = re.match(r"^\s*-\s+([A-Za-z_][\w-]*):\s*(.+?)\s*$", line)
+            field = re.match(r"^\s+([A-Za-z_][\w-]*):\s*(.+?)\s*$", line)
+            if item:
+                current_claim = {item.group(1): _scalar(item.group(2))}
+                config["claim_tests"].append(current_claim)
+                continue
+            if field and current_claim is not None:
+                current_claim[field.group(1)] = _scalar(field.group(2))
+                continue
         item = re.match(r"^\s*-\s+(.+?)\s*$", line)
-        if item and current_list:
-            config[current_list].append(item.group(1).strip("'\""))
+        if item and current_list in ("declared_paths", "watch_paths", "matchers"):
+            value = _scalar(item.group(1))
+            name = re.match(r"name:\s*(.+)$", value)
+            config[current_list].append(_scalar(name.group(1)) if name else value)
             continue
         name = re.match(r"^\s*-?\s*name:\s*(.+?)\s*$", line)
-        if name:
-            config["matchers"].append(name.group(1).strip("'\""))
+        if name and current_list == "matchers":
+            config["matchers"].append(_scalar(name.group(1)))
+    for claim in config["claim_tests"]:
+        matcher = claim.get("experiment_matcher")
+        if matcher and matcher not in config["matchers"]:
+            config["matchers"].append(matcher)
     return config
 
 
 def check_config(config_path: str | Path, root: str | Path | None = None,
-                 known_matchers: set[str] | None = None) -> dict:
+                 known_matchers: set[str] | None = None,
+                 changed_files: list[str] | None = None) -> dict:
     path = Path(config_path)
     root = Path(root) if root else path.parent
     if not path.exists():
@@ -48,6 +80,17 @@ def check_config(config_path: str | Path, root: str | Path | None = None,
         for matcher in config["matchers"]:
             if matcher not in known_matchers:
                 warnings.append(f"matcher never matched a known experiment: {matcher}")
+    for claim in config["claim_tests"]:
+        for required in ("id", "statement", "experiment_matcher"):
+            if not claim.get(required):
+                errors.append(f"claim_tests entry missing {required}: {claim}")
+    if changed_files:
+        declared = config["declared_paths"] + config["watch_paths"]
+        for changed in changed_files:
+            if declared and not any(changed == d or changed.startswith(d.rstrip("/") + "/")
+                                    for d in declared):
+                warnings.append(f"changed file outside declared/watch paths: {changed}")
+                suggestions.append(f"consider declaring {changed} or its directory")
     if not config["declared_paths"]:
         suggestions.append("declare relevant paths under declared_paths "
                            "to improve identity confidence")

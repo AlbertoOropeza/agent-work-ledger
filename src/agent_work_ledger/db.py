@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -187,6 +187,7 @@ CREATE TABLE IF NOT EXISTS overrides (
     prior_experiment_id TEXT,
     identity_hash TEXT,
     reason TEXT,
+    token_hash TEXT,
     created_at TEXT NOT NULL,
     expires_at TEXT,
     used_at TEXT
@@ -213,6 +214,16 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
 def migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version >= SCHEMA_VERSION:
+        return
+    if version == 1:
+        with conn:
+            cols = _table_columns(conn, "overrides")
+            if "token_hash" not in cols:
+                conn.execute("ALTER TABLE overrides ADD COLUMN token_hash TEXT")
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version, applied_at)"
+                " VALUES (?, datetime('now'))", (SCHEMA_VERSION,))
+            conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         return
     with conn:
         # v0 legacy handling: an old events(id, text) table is preserved and

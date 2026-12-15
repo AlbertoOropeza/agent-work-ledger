@@ -131,6 +131,7 @@ def handle_request(ledger: Ledger, request: dict) -> dict | None:
             output = call_tool(ledger, params.get("name", ""),
                                params.get("arguments") or {})
             result = {"content": [{"type": "text", "text": _cap(output)}],
+                      "structuredContent": output if isinstance(output, dict) else {"value": output},
                       "isError": False}
         except Exception as exc:
             result = {"content": [{"type": "text", "text": f"error: {exc}"}],

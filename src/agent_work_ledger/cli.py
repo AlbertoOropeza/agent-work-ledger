@@ -6,11 +6,11 @@ import json
 import sys
 from pathlib import Path
 
-from .config import check_config
+from .config import check_config, parse_ledger_yaml
 from .core import Ledger, default_db_path
 from .hooks import handle_hook
 from .mcp_server import serve as mcp_serve
-from .resume import build_overflow_brief, build_resume_pack
+from .resume import build_overflow_brief, build_reduced_index, build_resume_pack
 
 
 def _print(obj) -> None:
@@ -83,9 +83,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cost-class", default="medium")
     p = sub.add_parser("experiment-check"); p.add_argument("command_text")
     p.add_argument("--task", default=None)
+    p.add_argument("--override-token", default=None)
 
     p = sub.add_parser("resume"); p.add_argument("--task", default=None)
     p.add_argument("--overflow", action="store_true")
+    p.add_argument("--reduced", action="store_true")
+
+    p = sub.add_parser("sync-config")
+    p.add_argument("--config", default=".ledger.yaml")
+    p.add_argument("--task", default=None)
+    p = sub.add_parser("override-issue"); p.add_argument("command_text")
+    p.add_argument("--task", default=None)
+    p.add_argument("--reason", default="")
+    p = sub.add_parser("experiment-heartbeat"); p.add_argument("experiment_id")
+    p = sub.add_parser("retention-run"); p.add_argument("--days", type=int, default=90)
+    p = sub.add_parser("task-promote"); p.add_argument("task_id")
+    p.add_argument("--title", default=None)
 
     sub.add_parser("hook")
     sub.add_parser("mcp")
@@ -183,15 +196,43 @@ def _dispatch(args, ledger: Ledger) -> int:
     elif cmd == "experiment-check":
         task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
         _print(ledger.check_experiment(args.command_text, task_id=task_id,
-                                       cwd=str(Path.cwd())))
+                                       cwd=str(Path.cwd()),
+                                       override_token=args.override_token))
     elif cmd == "resume":
         task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
         if args.overflow:
             print(build_overflow_brief(ledger, task_id))
+        elif args.reduced:
+            print(build_reduced_index(ledger, task_id))
         else:
             print(build_resume_pack(
                 ledger, task_id,
                 overflow_dir=Path(ledger.path).parent))
+    elif cmd == "sync-config":
+        config_path = Path(args.config)
+        if not config_path.exists():
+            print(f"error: config not found: {config_path}", file=sys.stderr)
+            return 1
+        config = parse_ledger_yaml(config_path.read_text(encoding="utf-8"))
+        task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
+        _print({"task_id": task_id,
+                "synced": ledger.sync_config_claims(
+                    config, task_id=task_id,
+                    config_source_id=str(config_path))})
+    elif cmd == "override-issue":
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("error: override issuance requires an interactive TTY; "
+                  "the agent cannot issue its own override.", file=sys.stderr)
+            return 2
+        task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
+        _print(ledger.issue_override(args.command_text, task_id=task_id,
+                                     cwd=str(Path.cwd()), reason=args.reason))
+    elif cmd == "experiment-heartbeat":
+        _print(ledger.heartbeat_experiment(args.experiment_id))
+    elif cmd == "retention-run":
+        _print(ledger.retention_run(days=args.days))
+    elif cmd == "task-promote":
+        _print(ledger.promote_task(args.task_id, title=args.title))
     elif cmd == "mcp":
         mcp_serve(ledger)
     elif cmd == "check-config":

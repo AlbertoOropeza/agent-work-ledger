@@ -6,6 +6,8 @@ import json
 import os
 import re
 import sqlite3
+import secrets
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -39,6 +41,7 @@ class Ledger:
     def __init__(self, path: str | Path | None = None):
         self.path = Path(path) if path else default_db_path()
         self.conn: sqlite3.Connection = dbmod.connect(self.path)
+        self._norm_cache: dict[tuple[str, str], tuple[float, object]] = {}
         self.ensure_user(DEFAULT_USER)
 
     def close(self) -> None:
@@ -85,7 +88,13 @@ class Ledger:
                        task_id: str | None = None,
                        actor_type: str = "main",
                        agent_actor_id: str = "system") -> str:
-        root = root_session_id or parent_session_id or session_id
+        root = root_session_id
+        if not root and parent_session_id:
+            row = self.conn.execute(
+                "SELECT root_session_id FROM sessions WHERE session_id=?",
+                (parent_session_id,)).fetchone()
+            root = row[0] if row and row[0] else parent_session_id
+        root = root or session_id
         with self.conn:
             self.conn.execute(
                 "INSERT OR IGNORE INTO sessions(session_id, user_id,"
@@ -141,6 +150,70 @@ class Ledger:
             return row[0]
         return self.create_task("Default task", status="provisional",
                                 repo_path=cwd)
+
+    def resolve_task_info(self, task_id: str | None = None,
+                          cwd: str | None = None) -> dict:
+        if task_id and self.get_task(task_id):
+            return {"task_id": task_id, "ambiguous": False, "candidates": [task_id]}
+        env_task = os.environ.get("LEDGER_TASK_ID")
+        if env_task and self.get_task(env_task):
+            return {"task_id": env_task, "ambiguous": False, "candidates": [env_task]}
+        candidates: list[str] = []
+        if cwd:
+            candidates = [r[0] for r in self.conn.execute(
+                "SELECT task_id FROM tasks WHERE repo_path=? AND status='active'"
+                " ORDER BY updated_at DESC", (cwd,))]
+        if not candidates:
+            candidates = [r[0] for r in self.conn.execute(
+                "SELECT task_id FROM tasks WHERE status='active'"
+                " ORDER BY updated_at DESC")]
+        if candidates:
+            return {"task_id": candidates[0], "ambiguous": len(candidates) > 1,
+                    "candidates": candidates}
+        provisional = self.create_task("Default task", status="provisional",
+                                       repo_path=cwd)
+        return {"task_id": provisional, "ambiguous": False,
+                "candidates": [provisional], "provisional": True}
+
+    def archive_stale_provisional_tasks(self, days: int = 14) -> int:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE tasks SET status='archived', updated_at=?"
+                " WHERE status='provisional' AND pinned=0 AND updated_at<?",
+                (now_iso(), cutoff))
+        return cur.rowcount
+
+    def promote_task(self, task_id: str, title: str | None = None) -> dict:
+        with self.conn:
+            if title:
+                self.conn.execute(
+                    "UPDATE tasks SET status='active', title=?, updated_at=?"
+                    " WHERE task_id=?", (redact(title), now_iso(), task_id))
+            else:
+                self.conn.execute(
+                    "UPDATE tasks SET status='active', updated_at=? WHERE task_id=?",
+                    (now_iso(), task_id))
+        return self.get_task(task_id)
+
+    def retention_run(self, days: int = 90) -> dict:
+        """Archive-by-deletion of old events for unpinned tasks.
+
+        Claims/experiments (the proof) are retained; raw events older than the
+        window are removed from events+FTS. Pinned tasks are exempt.
+        """
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self.conn:
+            ids = [r[0] for r in self.conn.execute(
+                "SELECT e.event_id FROM events e LEFT JOIN tasks t"
+                " ON t.task_id=e.task_id WHERE e.created_at<?"
+                " AND COALESCE(t.pinned,0)=0", (cutoff,))]
+            for eid in ids:
+                self.conn.execute("DELETE FROM events_fts WHERE event_id=?", (eid,))
+                self.conn.execute("DELETE FROM events WHERE event_id=?", (eid,))
+        archived = self.archive_stale_provisional_tasks()
+        return {"events_removed": len(ids), "provisional_archived": archived,
+                "cutoff": cutoff}
 
     def set_next_action(self, task_id: str, text: str) -> None:
         with self.conn:
@@ -400,6 +473,46 @@ class Ledger:
                                 agent_actor_id="system")
         return claim_id, True
 
+    def sync_config_claims(self, config: dict, task_id: str | None = None,
+                           config_source_id: str = ".ledger.yaml") -> list[dict]:
+        results = []
+        seen = set()
+        for entry in config.get("claim_tests", []):
+            config_claim_id = entry.get("id")
+            if not config_claim_id or not entry.get("statement"):
+                continue
+            seen.add(config_claim_id)
+            claim_id, changed = self.sync_config_claim(
+                config_source_id, config_claim_id, entry["statement"],
+                task_id=task_id,
+                confirmation_scope=entry.get("confirmation_scope", "none"))
+            matcher = entry.get("experiment_matcher")
+            if matcher:
+                exists = self.conn.execute(
+                    "SELECT 1 FROM claim_tests WHERE claim_id=?"
+                    " AND experiment_matcher=?", (claim_id, matcher)).fetchone()
+                if not exists:
+                    self.link_claim_test(
+                        claim_id, matcher,
+                        entry.get("relationship", "refutes_if_fails"),
+                        entry.get("required_scope"))
+            results.append({"claim_id": claim_id,
+                            "config_claim_id": config_claim_id,
+                            "changed": changed})
+        # Removed declarations: mark inactive, preserve history.
+        rows = self.conn.execute(
+            "SELECT claim_id, config_claim_id FROM claims"
+            " WHERE config_source_id=? AND config_link_active=1",
+            (config_source_id,)).fetchall()
+        for claim_id, config_claim_id in rows:
+            if config_claim_id not in seen:
+                with self.conn:
+                    self.conn.execute(
+                        "UPDATE claims SET config_link_active=0,"
+                        " config_removed_at=? WHERE claim_id=?",
+                        (now_iso(), claim_id))
+        return results
+
     def _transition_claim_in_place(self, claim_id: str, status: str) -> None:
         claim = self.get_claim(claim_id)
         if claim:
@@ -482,6 +595,15 @@ class Ledger:
             (candidate_id,)).fetchone())
 
     # -- experiments / guard ------------------------------------------------
+    def _normalize(self, command: str, cwd: str | None = None):
+        key = (command, cwd or os.getcwd())
+        cached = self._norm_cache.get(key)
+        if cached and time.monotonic() - cached[0] < 0.1:
+            return cached[1]
+        norm = normalize_command(command, cwd)
+        self._norm_cache[key] = (time.monotonic(), norm)
+        return norm
+
     def record_experiment(self, command: str, task_id: str | None = None,
                           user_id: str = DEFAULT_USER,
                           session_id: str | None = None,
@@ -492,7 +614,7 @@ class Ledger:
                           stdout: str = "", stderr: str = "",
                           status: str | None = None,
                           cost_class: str = "medium") -> dict:
-        norm = normalize_command(command, cwd)
+        norm = self._normalize(command, cwd)
         experiment_id = new_id("exp")
         ts = now_iso()
         remote_system = detect_async_submit(command)
@@ -524,6 +646,37 @@ class Ledger:
             status = status or "in_flight"
             metadata = None
 
+        # PostToolUse completes the PreToolUse reservation instead of
+        # creating a duplicate in-flight + completed pair.
+        if status in ("completed", "failed", "cancelled",
+                      "completed_unclassified", "submitted"):
+            row = self.conn.execute(
+                "SELECT experiment_id FROM experiments WHERE identity_hash=?"
+                " AND status='in_flight' AND (task_id IS ? OR task_id=?)"
+                " ORDER BY started_at DESC LIMIT 1",
+                (norm.identity_hash, task_id, task_id)).fetchone()
+            if row:
+                experiment_id = row[0]
+                with self.conn:
+                    self.conn.execute(
+                        "UPDATE experiments SET status=?, completion_source=?,"
+                        " completed_at=?, exit_code=?, outcome_class=?,"
+                        " remote_system=?, remote_run_id=?,"
+                        " remote_run_metadata_json=?, remote_state=?,"
+                        " run_id_extraction_failed=?, heartbeat_at=?"
+                        " WHERE experiment_id=?",
+                        (status, completion_source, completed_at, exit_code,
+                         outcome_class, remote_system, remote_run_id, metadata,
+                         remote_state, extraction_failed, ts, experiment_id))
+                    self.conn.execute(
+                        "UPDATE session_pending_experiment SET claimed_at=?,"
+                        " claimed_by='post_tool_use' WHERE experiment_id=?"
+                        " AND claimed_at IS NULL", (ts, experiment_id))
+                experiment = self.get_experiment(experiment_id)
+                if status in ("completed", "failed", "cancelled",
+                              "completed_unclassified"):
+                    self.apply_experiment_outcome_to_claims(experiment)
+                return experiment
         expires = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
         with self.conn:
             self.conn.execute(
@@ -542,9 +695,25 @@ class Ledger:
                  exit_code, outcome_class, remote_system, remote_run_id,
                  metadata, remote_state, extraction_failed))
         experiment = self.get_experiment(experiment_id)
+        if status == "in_flight":
+            self.transition_linked_claims(command, experiment)
         if status in ("completed", "failed", "cancelled", "completed_unclassified"):
             self.apply_experiment_outcome_to_claims(experiment)
         return experiment
+
+    def transition_linked_claims(self, command: str, experiment: dict) -> None:
+        links = self.conn.execute(
+            "SELECT claim_id, experiment_matcher FROM claim_tests").fetchall()
+        for claim_id, matcher in links:
+            if matcher and matcher in command:
+                claim = self.get_claim(claim_id)
+                if claim and claim["status"] == "proposed":
+                    self._transition_claim_in_place(claim_id, "testing")
+                    with self.conn:
+                        self.conn.execute(
+                            "UPDATE claim_tests SET experiment_id=?"
+                            " WHERE claim_id=? AND experiment_matcher=?",
+                            (experiment["experiment_id"], claim_id, matcher))
 
     def get_experiment(self, experiment_id: str) -> dict | None:
         row = self.conn.execute(
@@ -562,61 +731,152 @@ class Ledger:
         params.append(max(1, min(limit, 200)))
         return [dict(r) for r in self.conn.execute(query, params)]
 
+    def expire_reservations(self) -> int:
+        ts = now_iso()
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE experiments SET status='abandoned',"
+                " abandoned_reason='reservation TTL expired'"
+                " WHERE status='in_flight' AND expires_at IS NOT NULL"
+                " AND expires_at<?", (ts,))
+        return cur.rowcount
+
+    def heartbeat_experiment(self, experiment_id: str,
+                             ttl_seconds: int = 1800) -> dict | None:
+        ts = datetime.now(timezone.utc)
+        with self.conn:
+            self.conn.execute(
+                "UPDATE experiments SET heartbeat_at=?, expires_at=?"
+                " WHERE experiment_id=? AND status IN ('in_flight','submitted')",
+                (ts.isoformat(), (ts + timedelta(seconds=ttl_seconds)).isoformat(),
+                 experiment_id))
+        return self.get_experiment(experiment_id)
+
+    def issue_override(self, command: str, task_id: str | None = None,
+                       user_id: str = DEFAULT_USER,
+                       root_session_id: str | None = None,
+                       cwd: str | None = None, reason: str = "",
+                       ttl_seconds: int = 900) -> dict:
+        """Issue a one-time override bound to identity+task. CLI enforces TTY."""
+        norm = self._normalize(command, cwd)
+        token = secrets.token_urlsafe(18)
+        override_id = new_id("ovr")
+        ts = datetime.now(timezone.utc)
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO overrides(override_id, task_id, user_id,"
+                " agent_actor_id, root_session_id, identity_hash, reason,"
+                " token_hash, created_at, expires_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (override_id, task_id, user_id, "human", root_session_id,
+                 norm.identity_hash, redact(reason),
+                 hashlib.sha256(token.encode()).hexdigest(), ts.isoformat(),
+                 (ts + timedelta(seconds=ttl_seconds)).isoformat()))
+        return {"override_id": override_id, "token": token,
+                "identity_hash": norm.identity_hash, "task_id": task_id,
+                "expires_at": (ts + timedelta(seconds=ttl_seconds)).isoformat(),
+                "usage": f"LEDGER_OVERRIDE={token} <command>"}
+
+    def _consume_override(self, token: str | None, identity_hash: str,
+                          task_id: str | None) -> bool:
+        if not token:
+            return False
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        with self.conn:
+            row = self.conn.execute(
+                "SELECT override_id, task_id FROM overrides WHERE token_hash=?"
+                " AND identity_hash=? AND used_at IS NULL AND expires_at>?",
+                (token_hash, identity_hash, now_iso())).fetchone()
+            if not row or (row[1] is not None and task_id is not None
+                           and row[1] != task_id):
+                return False
+            cur = self.conn.execute(
+                "UPDATE overrides SET used_at=? WHERE override_id=?"
+                " AND used_at IS NULL", (now_iso(), row[0]))
+            return cur.rowcount == 1
+
     def check_experiment(self, command: str, task_id: str | None = None,
                          user_id: str = DEFAULT_USER,
                          root_session_id: str | None = None,
-                         cwd: str | None = None) -> dict:
+                         cwd: str | None = None,
+                         override_token: str | None = None) -> dict:
         """Guard decision: allow | warn | block. Unknown means unknown."""
-        norm = normalize_command(command, cwd)
+        started = time.perf_counter()
+        # Extract LEDGER_OVERRIDE=<token> if embedded in the command.
+        if override_token is None:
+            m = re.search(r"(?:^|\s)LEDGER_OVERRIDE=([^\s]+)", command or "")
+            if m:
+                override_token = m.group(1)
+        norm = self._normalize(command, cwd)
         base = {"identity_hash": norm.identity_hash,
                 "confidence": norm.confidence, "tool": norm.tool,
                 "canonical_argv": norm.canonical_argv}
+        def finish(decision: dict) -> dict:
+            decision["latency_ms"] = round((time.perf_counter() - started) * 1000, 3)
+            return decision
         if norm.confidence == "unknown":
-            return {**base, "decision": "allow",
-                    "reason": "unknown identity; not claiming new or already done"}
+            return finish({**base, "decision": "allow",
+                    "reason": "unknown identity; not claiming new or already done"})
+        self.expire_reservations()
         priors = [dict(r) for r in self.conn.execute(
             "SELECT * FROM experiments WHERE identity_hash=?"
             " ORDER BY started_at DESC", (norm.identity_hash,))]
+        priors = [p for p in priors if p["status"] != "abandoned"]
         if not priors:
-            return {**base, "decision": "allow", "reason": "no prior experiment"}
+            return finish({**base, "decision": "allow", "reason": "no prior experiment"})
         prior = priors[0]
         base["prior_experiment_id"] = prior["experiment_id"]
         base["prior_status"] = prior["status"]
         base["prior_outcome"] = prior["outcome_class"]
 
+        decision = None
         if prior["status"] in ("in_flight", "submitted"):
             same_family = (root_session_id is not None
                            and prior["root_session_id"] == root_session_id)
             same_task = task_id is not None and prior["task_id"] == task_id
             if same_family:
-                return {**base, "decision": "block",
-                        "reason": "exact experiment already in flight in this session family"}
-            if prior["status"] == "submitted" and same_task \
-                    and prior["user_id"] == user_id:
-                return {**base, "decision": "block",
-                        "reason": "exact remote job already submitted for same user/task",
+                decision = {**base, "decision": "block",
+                        "reason": "exact experiment already in flight in this session family",
                         "override_available": True}
-            return {**base, "decision": "warn",
-                    "reason": "exact experiment in flight in another session family"}
-
-        if prior["status"] in ("completed", "failed"):
+            elif same_task and prior["user_id"] == user_id:
+                decision = {**base, "decision": "block",
+                        "reason": "exact experiment already in flight/submitted "
+                                  "for same user/task (cross-family)",
+                        "override_available": True}
+            else:
+                decision = {**base, "decision": "warn",
+                    "reason": "exact experiment in flight in another session family/task"}
+        elif prior["status"] in ("completed", "failed"):
             if norm.confidence == "exact":
-                return {**base, "decision": "block",
+                decision = {**base, "decision": "block",
                         "reason": f"exact duplicate of {prior['experiment_id']} "
                                   f"({prior['status']}, {prior['outcome_class']})",
                         "override_available": True}
-            return {**base, "decision": "warn",
+            else:
+                decision = {**base, "decision": "warn",
                     "reason": "probable duplicate of prior experiment"}
-
-        if prior["status"] == "completed_unclassified":
+        elif prior["status"] == "completed_unclassified":
             if norm.confidence == "exact" and prior["exit_code"] == 0:
-                return {**base, "decision": "block",
+                decision = {**base, "decision": "block",
                         "reason": "exact duplicate; prior exit code 0, outcome unclassified",
                         "override_available": True}
-            return {**base, "decision": "warn",
+            else:
+                decision = {**base, "decision": "warn",
                     "reason": "prior experiment outcome unknown"}
-        return {**base, "decision": "allow",
+        else:
+            decision = {**base, "decision": "allow",
                 "reason": f"prior experiment status {prior['status']}"}
+        if decision["decision"] == "block" and override_token:
+            if self._consume_override(override_token, norm.identity_hash, task_id):
+                self.add_event("guard_override",
+                               f"Override consumed for {command}",
+                               task_id=task_id, user_id=user_id,
+                               root_session_id=root_session_id)
+                return finish({**decision, "decision": "allow",
+                               "reason": "one-time user override consumed",
+                               "override_consumed": True})
+            decision["reason"] += "; override token invalid, expired, used, or bound to another identity/task"
+        return finish(decision)
 
     def create_pending(self, experiment_id: str, identity_hash: str,
                        task_id: str | None = None,
@@ -662,10 +922,23 @@ class Ledger:
         for table in ("tasks", "events", "claims", "experiments"):
             counts[table] = self.conn.execute(
                 f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        metrics = {}
+        for event_type in ("guard_block", "guard_warn", "guard_override",
+                           "degraded_coverage", "kill_switch_on"):
+            metrics[event_type] = self.conn.execute(
+                "SELECT COUNT(*) FROM events WHERE event_type=?",
+                (event_type,)).fetchone()[0]
+        metrics["in_flight"] = self.conn.execute(
+            "SELECT COUNT(*) FROM experiments WHERE status IN"
+            " ('in_flight','submitted')").fetchone()[0]
+        metrics["unknown_remote"] = self.conn.execute(
+            "SELECT COUNT(*) FROM experiments WHERE status='submitted'"
+            " AND remote_state='unknown'").fetchone()[0]
         return {
             "db_path": str(self.path),
             "kill_switch": "on" if self.kill_switch_on else "off",
             "observe_only": self.observe_only,
             "counts": counts,
+            "metrics": metrics,
             "task_id": task_id,
         }
