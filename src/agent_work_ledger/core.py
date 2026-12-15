@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import re
 import sqlite3
 import secrets
@@ -143,6 +144,55 @@ class Ledger:
 
     def close(self) -> None:
         self.conn.close()
+
+    @staticmethod
+    def _is_sqlite_locked(exc: sqlite3.OperationalError) -> bool:
+        code = getattr(exc, "sqlite_errorcode", None)
+        # SQLITE_BUSY=5, SQLITE_LOCKED=6; extended codes keep low byte.
+        if code is not None and (code & 0xFF) in (5, 6):
+            return True
+        message = str(exc).lower()
+        return "locked" in message or "busy" in message
+
+    def _atomic_write(self, operation, *, deadline_seconds: float = 3.0):
+        """Run a conditional write under BEGIN IMMEDIATE with bounded retry.
+
+        SELECT-then-UPDATE in a deferred WAL transaction can fail with
+        SQLITE_BUSY_SNAPSHOT when another process commits first, and
+        busy_timeout does not retry that upgrade. Taking the reserved
+        lock before reading preserves exactly-one-winner semantics;
+        jittered retry only absorbs lock waits, never replays a commit.
+        """
+        if self.conn.in_transaction:
+            return operation()  # caller owns the transaction
+        deadline = time.monotonic() + deadline_seconds
+        delay = 0.005
+        while True:
+            try:
+                # Atomic paths may wait longer than the 250 ms fail-open
+                # default used by ordinary hook reads/writes.
+                self.conn.execute("PRAGMA busy_timeout=1000")
+                self.conn.execute("BEGIN IMMEDIATE")
+                try:
+                    result = operation()
+                    self.conn.commit()
+                    return result
+                except BaseException:
+                    self.conn.rollback()
+                    raise
+            except sqlite3.OperationalError as exc:
+                self.conn.rollback()
+                if not self._is_sqlite_locked(exc) or time.monotonic() >= deadline:
+                    raise
+                remaining = deadline - time.monotonic()
+                time.sleep(min(remaining, delay * random.uniform(0.5, 1.5)))
+                delay = min(delay * 2, 0.1)
+            finally:
+                if not self.conn.in_transaction:
+                    try:
+                        self.conn.execute("PRAGMA busy_timeout=250")
+                    except sqlite3.Error:
+                        pass
 
     # -- settings / kill switch -------------------------------------------
     def get_setting(self, key: str, default: str | None = None) -> str | None:
@@ -393,7 +443,7 @@ class Ledger:
         event_id = new_id("evt")
         clean = redact(str(text))[:20000]
         payload_json = redact(json.dumps(payload, default=str))[:20000] if payload else None
-        with self.conn:
+        def insert_event() -> str:
             self.conn.execute(
                 "INSERT INTO events(event_id, task_id, user_id, session_id,"
                 " root_session_id, agent_actor_id, event_type, text,"
@@ -407,7 +457,8 @@ class Ledger:
                 self.conn.execute(
                     "UPDATE tasks SET updated_at=? WHERE task_id=?",
                     (now_iso(), task_id))
-        return event_id
+            return event_id
+        return self._atomic_write(insert_event)
 
     def recent_events(self, task_id: str | None = None, limit: int = 20,
                       event_types: list[str] | None = None) -> list[dict]:
@@ -1088,13 +1139,22 @@ class Ledger:
 
     def expire_reservations(self) -> int:
         ts = now_iso()
-        with self.conn:
+        # Read first: the common no-expired-reservations path must not
+        # take a write lock on every guard check under contention.
+        exists = self.conn.execute(
+            "SELECT 1 FROM experiments WHERE status='in_flight'"
+            " AND expires_at IS NOT NULL AND expires_at<? LIMIT 1",
+            (ts,)).fetchone()
+        if not exists:
+            return 0
+        def expire() -> int:
             cur = self.conn.execute(
                 "UPDATE experiments SET status='abandoned',"
                 " abandoned_reason='reservation TTL expired'"
                 " WHERE status='in_flight' AND expires_at IS NOT NULL"
                 " AND expires_at<?", (ts,))
-        return cur.rowcount
+            return cur.rowcount
+        return self._atomic_write(expire)
 
     def heartbeat_experiment(self, experiment_id: str,
                              ttl_seconds: int = 1800) -> dict | None:
@@ -1137,7 +1197,7 @@ class Ledger:
         if not token:
             return False
         token_hash = hashlib.sha256(token.encode()).hexdigest()
-        with self.conn:
+        def consume() -> bool:
             row = self.conn.execute(
                 "SELECT override_id, task_id FROM overrides WHERE token_hash=?"
                 " AND identity_hash=? AND used_at IS NULL AND expires_at>?",
@@ -1149,6 +1209,7 @@ class Ledger:
                 "UPDATE overrides SET used_at=? WHERE override_id=?"
                 " AND used_at IS NULL", (now_iso(), row[0]))
             return cur.rowcount == 1
+        return self._atomic_write(consume)
 
     def check_experiment(self, command: str, task_id: str | None = None,
                          user_id: str = DEFAULT_USER,
@@ -1253,8 +1314,8 @@ class Ledger:
 
     def claim_pending(self, identity_hash: str, claimed_by: str) -> dict | None:
         """Atomically claim the oldest unclaimed, unexpired pending record."""
-        ts = now_iso()
-        with self.conn:
+        def claim() -> dict | None:
+            ts = now_iso()
             row = self.conn.execute(
                 "SELECT pending_id FROM session_pending_experiment"
                 " WHERE identity_hash=? AND claimed_at IS NULL AND expires_at>?"
@@ -1271,6 +1332,7 @@ class Ledger:
                 "SELECT * FROM session_pending_experiment WHERE pending_id=?",
                 (row[0],)).fetchone()
             return dict(claimed) if claimed else None
+        return self._atomic_write(claim)
 
     def metrics(self) -> dict:
         def count(sql, params=()):

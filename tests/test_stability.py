@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import unittest
 from pathlib import Path
 
@@ -30,22 +31,28 @@ from agent_work_ledger.writer import WriterClient, start_writer, stop_writer, wr
 
 def _override_worker(q, db, task_id, cwd, token):
     """Top-level so spawn (Windows/macOS) can pickle it."""
-    led = Ledger(db)
     try:
-        q.put(led.check_experiment(
-            "pytest -q test_a.py", task_id=task_id, cwd=cwd,
-            override_token=token)["decision"])
-    finally:
-        led.close()
+        led = Ledger(db)
+        try:
+            q.put(("ok", led.check_experiment(
+                "pytest -q test_a.py", task_id=task_id, cwd=cwd,
+                override_token=token)["decision"]))
+        finally:
+            led.close()
+    except BaseException:
+        q.put(("error", traceback.format_exc()))
 
 
 def _pending_worker(q, db):
     """Top-level so spawn (Windows/macOS) can pickle it."""
-    led = Ledger(db)
     try:
-        q.put(bool(led.claim_pending("hash123", "w")))
-    finally:
-        led.close()
+        led = Ledger(db)
+        try:
+            q.put(("ok", bool(led.claim_pending("hash123", "w"))))
+        finally:
+            led.close()
+    except BaseException:
+        q.put(("error", traceback.format_exc()))
 
 
 class Base(unittest.TestCase):
@@ -198,9 +205,12 @@ class TestConcurrency(Base):
             procs = [mp.Process(target=fn, args=(q, *extra))
                      for _ in range(8)]
             [p.start() for p in procs]
+            reports = [q.get(timeout=30) for _ in range(8)]
             [p.join(30) for p in procs]
-            self.assertEqual([p.exitcode for p in procs], [0] * 8)
-            results = [q.get(timeout=5) for _ in range(8)]
+            self.assertEqual([p.exitcode for p in procs], [0] * 8, reports)
+            errors = [value for status, value in reports if status != "ok"]
+            self.assertEqual(errors, [], "\n".join(errors))
+            results = [value for status, value in reports]
             self.assertEqual(results.count(winner), 1, results)
         self.ledger = Ledger(db)
 
