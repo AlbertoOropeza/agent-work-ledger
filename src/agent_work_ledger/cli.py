@@ -14,6 +14,7 @@ from .adapters import handle_adapter_hook
 from .hooks import handle_hook
 from .mcp_server import serve as mcp_serve
 from .resume import build_overflow_brief, build_reduced_index, build_resume_pack
+from .pilot import pilot_report, setup_project, why_blocked
 from . import __version__
 
 
@@ -117,6 +118,25 @@ def _doctor(ledger: Ledger, config_path: str = ".ledger.yaml") -> dict:
     add("remote_profiles", True,
         "Databricks/ADF profiles UNVALIDATED against real environments; "
         "run `ledger verify-profiles --json` for fixture dry-run")
+    add("safe_profile", True,
+        "default = hooks+resume+guard only; writer/shims/poller/"
+        "consolidator are opt-in experimental")
+    if ws.get("running"):
+        add("writer_opt_in_warning", False,
+            "writer daemon running (opt-in, experimental); "
+            "`ledger writer stop` returns to safe profile")
+    if shims.get("tools"):
+        add("shims_opt_in_warning", False,
+            "PATH shims installed (opt-in, experimental); "
+            "`ledger shim uninstall` returns to safe profile")
+    try:
+        from .consolidator import consolidator_status
+        if consolidator_status(ledger).get("enabled"):
+            add("consolidator_opt_in_warning", False,
+                "consolidator enabled (opt-in, proposals only); "
+                "`ledger consolidate disable` returns to safe profile")
+    except Exception:
+        pass
     return {"ok": all(c["ok"] for c in checks), "db_path": str(ledger.path),
             "checks": checks}
 
@@ -130,6 +150,20 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init")
+    p = sub.add_parser("setup", help="one-command safe-profile setup")
+    p.add_argument("--agent", default="claude",
+                   choices=["claude", "cline", "opencode"])
+    p.add_argument("--project", default=".")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("pilot-report", help="7-day pilot metrics")
+    p.add_argument("--task", default=None)
+    p.add_argument("--days", type=int, default=7)
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("why-blocked", help="explain a guard decision")
+    p.add_argument("command_text")
+    p.add_argument("--task", default=None)
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("status"); p.add_argument("--task", default=None); p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("task-create"); p.add_argument("title")
@@ -287,7 +321,20 @@ def main(argv: list[str] | None = None) -> int:
 
 def _dispatch(args, ledger: Ledger) -> int:
     cmd = args.command
-    if cmd == "init":
+    if cmd == "setup":
+        result = setup_project(ledger, args.agent, project=args.project,
+                               dry_run=args.dry_run)
+        result["doctor"] = _doctor(ledger, str(Path(args.project) / ".ledger.yaml"))
+        _print(result)
+    elif cmd == "pilot-report":
+        task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd())) \
+            if args.task else None
+        _print(pilot_report(ledger, task_id=task_id, days=args.days))
+    elif cmd == "why-blocked":
+        task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
+        _print(why_blocked(ledger, args.command_text, task_id=task_id,
+                           cwd=str(Path.cwd())))
+    elif cmd == "init":
         _print({"db_path": str(ledger.path), "status": "initialized"})
     elif cmd == "status":
         _print(ledger.status(args.task))

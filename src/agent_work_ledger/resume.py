@@ -11,6 +11,7 @@ MAX_BLOCKERS = 3
 MAX_REJECTED = 3
 MAX_HYPOTHESES = 3
 MAX_EVIDENCE = 5
+MAX_RESUME_CHARS = 6000
 
 
 def _section(title: str, items: list[str], total: int) -> tuple[list[str], int]:
@@ -126,7 +127,22 @@ def build_resume_pack(ledger: Ledger, task_id: str,
              f"Task: {task_id}  Status: {task['status']}"]
     if task.get("objective"):
         lines.append(f"Objective: {task['objective']}")
-    lines.append(f"Primary next action: {task.get('next_action') or '(none recorded)'}")
+    next_action = task.get('next_action')
+    if not next_action:
+        if blocker_items:
+            next_action = f"Resolve blocker: {blocker_items[0]} (auto-derived)"
+        elif in_flight:
+            next_action = ("Check in-flight/submitted experiment state "
+                           "before repeating (auto-derived)")
+        elif completed and completed[0]["status"] == "failed":
+            next_action = (f"Diagnose last failure: {completed[0]['command']} "
+                           "(auto-derived)")
+        elif hypotheses:
+            next_action = (f"Test hypothesis: {hypotheses[0]['statement']} "
+                           "(auto-derived)")
+        else:
+            next_action = "(none recorded; markers optional)"
+    lines.append(f"Primary next action: {next_action}")
     lines.append("")
 
     omissions: dict[str, int] = {}
@@ -179,7 +195,11 @@ def build_resume_pack(ledger: Ledger, task_id: str,
     lines.append("Ledger tools: ledger_status, ledger_search, "
                  "ledger_experiment_check, ledger_create_claim (propose only). "
                  "Claim confirmation is CLI-only by the user.")
-    return redact("\n".join(lines))
+    text = redact("\n".join(lines))
+    if len(text) > MAX_RESUME_CHARS:
+        text = text[:MAX_RESUME_CHARS - 80].rstrip() + \
+            "\n[resume pack capped; run `ledger resume --overflow`]"
+    return text
 
 
 def build_overflow_brief(ledger: Ledger, task_id: str) -> str:

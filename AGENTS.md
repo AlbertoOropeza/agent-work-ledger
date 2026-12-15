@@ -629,3 +629,9 @@ Never hide a failed verification command.
 
 - Claude Code: `ledger hook` (default). Cline: `ledger hook --format cline`. OpenCode plugin calls `ledger hook --format opencode`.
 - All agents share one DB; duplicate experiments block across agents. See docs/adapters.md.
+
+## Setup / pilot
+
+- `ledger setup --agent claude|cline|opencode [--project PATH] [--dry-run]` safe profile only.
+- `ledger why-blocked "COMMAND"` explains guard decisions.
+- `ledger pilot-report --json` after 7 days; criteria in docs/pilot.md.

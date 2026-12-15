@@ -1499,6 +1499,15 @@
       "tty_required": false,
       "agent_allowed": true,
       "notes": null
+    },
+    {
+      "name": "setup"
+    },
+    {
+      "name": "pilot-report"
+    },
+    {
+      "name": "why-blocked"
     }
   ],
   "guard": {

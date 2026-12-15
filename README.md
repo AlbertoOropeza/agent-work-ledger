@@ -43,6 +43,36 @@ The database defaults to `.agent-work-ledger/ledger.db` in the current
 directory; override with `--db PATH` (before the subcommand) or
 `AGENT_WORK_LEDGER_DB`.
 
+## One-command setup (safe profile)
+
+```bash
+ledger setup --agent claude --project .   # or --agent cline|opencode
+ledger setup --agent claude --dry-run     # preview, writes nothing
+ledger why-blocked "pytest -q tests"      # explain a guard decision
+ledger pilot-report --json                # 7-day pilot metrics
+```
+
+Setup creates/reuses the task (repo+branch), generates `.ledger.yaml` from a
+repo scan, merges hook/MCP config with backups, and runs doctor. Default is
+hooks+resume+guard only; writer/shims/poller/consolidator stay opt-in.
+Kill switch: `ledger kill-switch on`. Pilot protocol: `docs/pilot.md`.
+
+## Readiness scorecard (honest)
+
+| Area | Status |
+|---|---|
+| Core capture/resume/guard/claims | Tested, 108 tests, simulated multi-day |
+| OpenCode MCP | Real client connected (opencode 1.19.6, `mcp list` OK) |
+| Claude Code config/MCP | Real CLI 2.1.347 doctor OK; MCP pending user approval; live hook session needs auth |
+| Cline | Simulated payloads only; real CLI not validated |
+| PowerShell scripts | pwsh 7.4.6 on Linux parse+run; real Windows unvalidated |
+| Databricks / BigQuery | Emulator-validated; real cloud unvalidated |
+| ADF pipeline-run | Simulated only |
+| Work-laptop use | Needs IT/security approval; not a technical decision |
+
+Not 9/10 ready until: 7-day personal pilot passes `docs/pilot.md` criteria,
+real Windows first run, and one live Claude Code session with hooks firing.
+
 ## Quick start
 
 ```bash
