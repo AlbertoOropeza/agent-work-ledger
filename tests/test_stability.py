@@ -296,7 +296,7 @@ class TestPhase35(Base):
         self.assertEqual(exp["status"], "completed")
         # throttling backoff
         self.ledger.record_experiment(
-            "az datafactory pipeline create-run --name p",
+            "az datafactory pipeline create-run --factory-name f --resource-group rg --name p",
             task_id=self.task, cwd=self.tmp, exit_code=0,
             stdout='{"runId": "abc-123"}')
         summary = poll_once(self.ledger,

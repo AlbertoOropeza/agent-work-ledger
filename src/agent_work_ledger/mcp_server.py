@@ -42,7 +42,9 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "claim_id": {"type": "string"},
          "experiment_matcher": {"type": "string"},
-         "relationship": {"type": "string"}},
+         "relationship": {"type": "string"},
+         "required_scope": {"type": "string"},
+         "matcher_type": {"type": "string"}},
          "required": ["claim_id", "experiment_matcher"]}},
     {"name": "ledger_request_confirmation",
      "description": "Return the CLI command for the user to confirm a claim. "
@@ -113,7 +115,9 @@ def call_tool(ledger: Ledger, name: str, args: dict) -> dict:
     if name == "ledger_link_claim_test":
         link_id = ledger.link_claim_test(
             args["claim_id"], args["experiment_matcher"],
-            args.get("relationship", "refutes_if_fails"))
+            args.get("relationship", "refutes_if_fails"),
+            args.get("required_scope"),
+            matcher_type=args.get("matcher_type"))
         return {"claim_test_id": link_id}
     if name == "ledger_request_confirmation":
         return ledger.request_confirmation(args["claim_id"])

@@ -51,6 +51,7 @@ class NormalizedCommand:
     env: dict[str, str] = field(default_factory=dict)
     segments: list[list[str]] = field(default_factory=list)
     reason: str | None = None
+    file_hashes: dict[str, str] = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps({
@@ -60,6 +61,9 @@ class NormalizedCommand:
             "confidence": self.confidence,
             "normalizer_version": NORMALIZER_VERSION,
             "reason": self.reason,
+            "env": self.env,
+            "files": self.file_hashes,
+            "identity_hash": self.identity_hash,
         }, sort_keys=True)
 
 
@@ -298,6 +302,7 @@ def normalize_command(command: str, cwd: str | None = None,
         tool=tool,
         env=env,
         segments=segments,
+        file_hashes=file_hashes,
     )
 
 

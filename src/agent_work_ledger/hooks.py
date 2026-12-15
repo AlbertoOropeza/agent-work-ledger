@@ -5,6 +5,7 @@ Any internal error allows execution and records degraded coverage when possible.
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 
@@ -61,6 +62,18 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         (session_id,)).fetchone()
     family_root = row[0] if row and row[0] else session_id
     kill = ledger.kill_switch_on
+    if task_info.get("ambiguous") and event not in ("SessionStart", "PostCompact"):
+        # Never attach work to a guessed task.
+        if event == "PreToolUse":
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "additionalContext": "Agent Work Ledger: ambiguous task "
+                    f"resolution, candidates={task_info['candidates']}. "
+                    "Set LEDGER_TASK_ID; experiment not recorded."}}
+        if event == "UserPromptSubmit":
+            return _context(build_task_index(ledger, task_info["candidates"]))
+        task_id = None
 
     if event == "SessionStart":
         ledger.add_event("session_start", f"Session {session_id} started "
@@ -122,7 +135,9 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
             return {}
         # Fail-open timeout simulation/budget: a slow guard must not break work.
         try:
-            delay_ms = float(payload.get("_simulate_guard_delay_ms") or 0)
+            # Test-only backdoor, gated: production payloads cannot trigger it.
+            delay_ms = float(payload.get("_simulate_guard_delay_ms") or 0) \
+                if os.environ.get("LEDGER_TEST_HOOKS") == "1" else 0
         except (TypeError, ValueError):
             delay_ms = 0
         if delay_ms:
@@ -204,6 +219,7 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                 f"({experiment['outcome_class'] or experiment['remote_state'] or ''})",
                 task_id=task_id, session_id=session_id)
         elif tool_name in ("Edit", "Write"):
+            ledger.refresh_claim_staleness(task_id=task_id)
             ledger.add_event("file_edit",
                              f"{tool_name} {tool_input.get('file_path', '')}",
                              task_id=task_id, session_id=session_id)
@@ -236,15 +252,4 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
 
 def _transition_linked_claims(ledger: Ledger, command: str, experiment: dict) -> None:
     """Linked proposed claims move to testing when the experiment starts."""
-    links = ledger.conn.execute(
-        "SELECT claim_id, experiment_matcher FROM claim_tests").fetchall()
-    for claim_id, matcher in links:
-        if matcher and matcher in command:
-            claim = ledger.get_claim(claim_id)
-            if claim and claim["status"] == "proposed":
-                ledger._transition_claim_in_place(claim_id, "testing")
-                with ledger.conn:
-                    ledger.conn.execute(
-                        "UPDATE claim_tests SET experiment_id=?"
-                        " WHERE claim_id=? AND experiment_matcher=?",
-                        (experiment["experiment_id"], claim_id, matcher))
+    ledger.transition_linked_claims(command, experiment)

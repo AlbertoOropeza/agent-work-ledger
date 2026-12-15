@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS claim_versions (
     confirmation_scope TEXT NOT NULL DEFAULT 'none',
     evidence_level TEXT NOT NULL DEFAULT 'model_assertion',
     evidence_identity_json TEXT,
+    evidence_event_ids_json TEXT,
+    evidence_experiment_id TEXT,
     staleness_policy TEXT NOT NULL DEFAULT 'manual',
     valid_from TEXT NOT NULL,
     valid_to TEXT,
@@ -104,6 +106,8 @@ CREATE TABLE IF NOT EXISTS claim_tests (
     claim_test_id TEXT PRIMARY KEY,
     claim_id TEXT NOT NULL,
     experiment_matcher TEXT,
+    matcher_type TEXT,
+    matcher_json TEXT,
     relationship TEXT,         -- supports_if_passes|refutes_if_fails|
                                -- supports_if_fails|refutes_if_passes|informational
     required_scope TEXT,
@@ -135,6 +139,7 @@ CREATE TABLE IF NOT EXISTS experiments (
     remote_system TEXT,
     remote_run_id TEXT,
     remote_run_metadata_json TEXT,
+    remote_context_json TEXT,
     remote_state TEXT,         -- submitted|running|succeeded|failed|cancelled|unknown
     remote_state_checked_at TEXT,
     last_successful_remote_check_at TEXT,
@@ -219,11 +224,31 @@ def migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version >= SCHEMA_VERSION:
         return
-    if version == 1:
+    if version in (1, 2):
+        additions = {
+            "overrides": [("token_hash", "TEXT")],
+            "claim_versions": [("evidence_event_ids_json", "TEXT"),
+                               ("evidence_experiment_id", "TEXT")],
+            "claim_tests": [("matcher_type", "TEXT"),
+                            ("matcher_json", "TEXT")],
+            "experiments": [("remote_context_json", "TEXT")],
+        }
         with conn:
-            cols = _table_columns(conn, "overrides")
-            if "token_hash" not in cols:
-                conn.execute("ALTER TABLE overrides ADD COLUMN token_hash TEXT")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations"
+                " (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS users (user_id TEXT PRIMARY KEY,"
+                " display_name TEXT, created_at TEXT NOT NULL)")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS settings"
+                " (key TEXT PRIMARY KEY, value TEXT)")
+            for table, columns in additions.items():
+                existing = _table_columns(conn, table)
+                for name, kind in columns:
+                    if existing and name not in existing:
+                        conn.execute(
+                            f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
             conn.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version, applied_at)"
                 " VALUES (?, datetime('now'))", (SCHEMA_VERSION,))

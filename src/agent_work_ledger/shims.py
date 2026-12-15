@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from .core import Ledger, default_db_path
@@ -52,11 +53,17 @@ def _real_path(tool: str, shim_dir: Path, platform_name=None,
 def windows_shim_content(tool: str, real_path: str,
                          python_executable: str | None = None) -> str:
     python = python_executable or sys.executable
-    # Batch quoting: wrap paths in double quotes; %* forwards raw args.
+    # Fail open on import: if the recorded interpreter cannot import the
+    # package, run the real tool directly instead of breaking it.
     return ("@echo off\r\n"
             "setlocal\r\n"
+            f'"{python}" -c "import agent_work_ledger.shims" >nul 2>nul\r\n'
+            "if errorlevel 1 goto :ledger_real\r\n"
             f'"{python}" -m agent_work_ledger.shims '
             f'--tool "{tool}" --real "{real_path}" -- %*\r\n'
+            "exit /b %ERRORLEVEL%\r\n"
+            ":ledger_real\r\n"
+            f'"{real_path}" %*\r\n'
             "exit /b %ERRORLEVEL%\r\n")
 
 
@@ -64,8 +71,11 @@ def posix_shim_content(tool: str, real_path: str,
                        python_executable: str | None = None) -> str:
     python = python_executable or sys.executable
     return (f"#!{python}\n"
-            "import sys\n"
-            "from agent_work_ledger.shims import shim_main\n"
+            "import os, sys\n"
+            "try:\n"
+            "    from agent_work_ledger.shims import shim_main\n"
+            "except Exception:\n"
+            f"    os.execv({real_path!r}, [{real_path!r}, *sys.argv[1:]])\n"
             f"raise SystemExit(shim_main({tool!r}, {real_path!r}, sys.argv[1:]))\n")
 
 
@@ -145,6 +155,52 @@ def shim_status(shim_dir=None, platform_name=None, environ=None) -> dict:
             "path_hint": path_hint(shim_dir, platform_name)}
 
 
+_CAPTURE_LIMIT = 1_000_000
+
+
+def _bounded_append(buf: bytearray, chunk: bytes) -> None:
+    """Keep head+tail so run-id JSON survives huge output, bounded memory."""
+    if len(buf) + len(chunk) <= _CAPTURE_LIMIT:
+        buf.extend(chunk)
+        return
+    keep = _CAPTURE_LIMIT // 2
+    combined = bytes(buf[:keep]) + b"\n...[truncated]...\n" + chunk[-keep:]
+    buf[:] = combined[-_CAPTURE_LIMIT:]
+
+
+def _run_streaming(real_path: str, argv: list[str], env: dict,
+                   platform_name=None, capture: bool = False):
+    """Run real tool preserving stdin/TTY/streaming.
+
+    Non-async tools inherit stdout/stderr directly (true TTY, live output).
+    Async submits tee stdout with bounded capture for run-id extraction;
+    stderr and stdin are inherited. Returns (returncode, stdout, stderr).
+    """
+    cmd = command_for_real(real_path, argv, platform_name)
+    if not capture:
+        proc = subprocess.run(cmd, env=env)  # inherit stdin/stdout/stderr
+        return proc.returncode, "", ""
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE)
+    captured = bytearray()
+    out = getattr(sys.stdout, "buffer", None)
+    assert proc.stdout is not None
+    while True:
+        chunk = proc.stdout.read1(65536) if hasattr(proc.stdout, "read1") \
+            else proc.stdout.read(65536)
+        if not chunk:
+            break
+        _bounded_append(captured, chunk)
+        if out is not None:
+            out.write(chunk)
+            out.flush()
+        else:
+            sys.stdout.write(chunk.decode(errors="replace"))
+            sys.stdout.flush()
+    proc.wait()
+    return (proc.returncode,
+            captured.decode(errors="replace"), "")
+
+
 def shim_main(tool: str, real_path: str, argv: list[str],
               platform_name=None) -> int:
     command = " ".join([tool] + argv)
@@ -152,38 +208,44 @@ def shim_main(tool: str, real_path: str, argv: list[str],
     if env.get("LEDGER_SHIM_ACTIVE"):
         return _run(real_path, argv, env, platform_name)
     env["LEDGER_SHIM_ACTIVE"] = "1"
+    session_id = env.get("LEDGER_SESSION_ID") or None
+    root_session_id = env.get("LEDGER_ROOT_SESSION_ID") or session_id
     ledger = None
-    experiment = None
+    task_id = None
     try:
         ledger = Ledger(os.environ.get("AGENT_WORK_LEDGER_DB")
                         or os.environ.get("LEDGER_DB"))
         if ledger.kill_switch_on:
             ledger.close()
             return _run(real_path, argv, env, platform_name)
-        task_id = ledger.resolve_task(cwd=os.getcwd())
+        task_id = ledger.resolve_task(env.get("LEDGER_TASK_ID"),
+                                      cwd=os.getcwd())
         norm = normalize_command(command, os.getcwd())
         claimed = ledger.claim_pending(norm.identity_hash, f"shim:{tool}")
-        if claimed:
-            experiment = ledger.get_experiment(claimed["experiment_id"])
+        experiment = (ledger.get_experiment(claimed["experiment_id"])
+                      if claimed else None)
         if experiment is None:
             experiment = ledger.record_experiment(
-                command, task_id=task_id, cwd=os.getcwd(), status="in_flight")
+                command, task_id=task_id, session_id=session_id,
+                root_session_id=root_session_id, cwd=os.getcwd(),
+                status="in_flight")
     except Exception:
         experiment = None  # fail open: never block the real command
-    proc = subprocess.run(command_for_real(real_path, argv, platform_name),
-                          env=env, capture_output=True, text=True)
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
+    from .remote import detect_async_submit
+    capture = detect_async_submit(command) is not None
+    returncode, stdout, stderr = _run_streaming(
+        real_path, argv, env, platform_name, capture=capture)
     if ledger is not None:
         try:
             ledger.record_experiment(
-                command, task_id=ledger.resolve_task(cwd=os.getcwd()),
-                cwd=os.getcwd(), exit_code=proc.returncode,
-                stdout=proc.stdout, stderr=proc.stderr)
+                command, task_id=task_id or ledger.resolve_task(cwd=os.getcwd()),
+                session_id=session_id, root_session_id=root_session_id,
+                cwd=os.getcwd(), exit_code=returncode,
+                stdout=stdout, stderr=stderr)
         except Exception:
             pass
         ledger.close()
-    return _exit_code(proc.returncode, platform_name)
+    return _exit_code(returncode, platform_name)
 
 
 def _exit_code(returncode: int, platform_name=None) -> int:

@@ -49,7 +49,7 @@
   },
   "storage": {
     "engine": "SQLite (WAL) + FTS5",
-    "schema_version": 2,
+    "schema_version": 3,
     "default_db_path": ".agent-work-ledger/ledger.db",
     "db_override_option": "--db PATH (before subcommand)",
     "db_override_env": [
@@ -94,6 +94,22 @@
     {
       "name": "LEDGER_SHIM_ACTIVE",
       "description": "shim recursion guard (set by shims)"
+    },
+    {
+      "name": "LEDGER_SESSION_ID",
+      "description": "shim session propagation"
+    },
+    {
+      "name": "LEDGER_ROOT_SESSION_ID",
+      "description": "shim session-family propagation"
+    },
+    {
+      "name": "LEDGER_ADF_FACTORY_NAME",
+      "description": "ADF poller context (non-secret)"
+    },
+    {
+      "name": "LEDGER_ADF_RESOURCE_GROUP",
+      "description": "ADF poller context (non-secret)"
     }
   ],
   "global_options": [
@@ -1428,6 +1444,58 @@
       "tty_required": false,
       "agent_allowed": true,
       "notes": "Configuring/enabling a consolidator command requires user approval. Proposals are never facts."
+    },
+    {
+      "name": "metrics",
+      "usage": "ledger metrics --json",
+      "description": "Identity coverage, guard, poller, downgrade metrics.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": false,
+          "description": "JSON output"
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "fixture failure or known user error",
+        "2": "database/OS/argparse error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
+    },
+    {
+      "name": "verify-profiles",
+      "usage": "ledger verify-profiles --json",
+      "description": "Dry-run Databricks/ADF extractor fixtures; profiles remain unvalidated.",
+      "positional_arguments": [],
+      "options": [
+        {
+          "name": "--json",
+          "takes_value": false,
+          "default": false,
+          "description": "JSON output"
+        }
+      ],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "fixture failure or known user error",
+        "2": "database/OS/argparse error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": null
     }
   ],
   "guard": {

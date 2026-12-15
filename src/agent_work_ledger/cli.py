@@ -85,7 +85,37 @@ def _doctor(ledger: Ledger, config_path: str = ".ledger.yaml") -> dict:
     db_dir = Path(ledger.path).parent
     add("db_writable", os.access(db_dir, os.W_OK), str(db_dir))
     from .writer import writer_status
-    add("writer", True, writer_status(ledger.path))
+    ws = writer_status(ledger.path)
+    add("writer", True, ws)
+    # Deeper checks: shim targets, socket perms, poller credentials
+    # presence (never values), unvalidated remote profiles.
+    try:
+        from .shims import shim_status
+        shims = shim_status()
+        broken = [tool for tool, info in (shims.get("tools") or {}).items()
+                  if isinstance(info, dict) and info.get("real_path")
+                  and not Path(info["real_path"]).exists()]
+        add("shim_targets", not broken,
+            f"broken={broken}" if broken else
+            f"{len(shims.get('tools') or {})} shim(s), targets exist")
+    except Exception as exc:
+        add("shim_targets", False, exc)
+    endpoint = Path(ws.get("endpoint") or "")
+    if endpoint.exists() and os.name != "nt" and endpoint.suffix == ".sock":
+        mode = oct(endpoint.stat().st_mode & 0o777)
+        add("writer_socket_perms", mode == "0o600", mode)
+    else:
+        add("writer_socket_perms", True,
+            "no POSIX socket present (TCP token endpoint on Windows)")
+    creds = {name: bool(os.environ.get(name)) for name in (
+        "DATABRICKS_HOST", "DATABRICKS_TOKEN", "AZURE_CLIENT_ID",
+        "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID")}
+    add("poller_credentials_presence", True,
+        f"present={sorted(k for k, v in creds.items() if v)} "
+        "(presence only, values never read)")
+    add("remote_profiles", True,
+        "Databricks/ADF profiles UNVALIDATED against real environments; "
+        "run `ledger verify-profiles --json` for fixture dry-run")
     return {"ok": all(c["ok"] for c in checks), "db_path": str(ledger.path),
             "checks": checks}
 
@@ -126,6 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("experiment_matcher")
     p.add_argument("--relationship", default="refutes_if_fails")
     p.add_argument("--required-scope", default=None)
+    p.add_argument("--matcher-type", default=None,
+                   choices=["argv_contains", "argv_regex", "tool",
+                            "structured", "legacy"])
 
     p = sub.add_parser("experiment-record"); p.add_argument("command_text")
     p.add_argument("--task", default=None)
@@ -160,6 +193,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("delete-task"); p.add_argument("task_id")
 
+    p = sub.add_parser("metrics"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("verify-profiles"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("doctor"); p.add_argument("--json", action="store_true")
     p.add_argument("--config", default=".ledger.yaml")
 
@@ -289,8 +324,9 @@ def _dispatch(args, ledger: Ledger) -> int:
     elif cmd == "request-confirmation":
         _print(ledger.request_confirmation(args.claim_id))
     elif cmd == "claim-link-test":
-        link_id = ledger.link_claim_test(args.claim_id, args.experiment_matcher,
-                                         args.relationship, args.required_scope)
+        link_id = ledger.link_claim_test(
+            args.claim_id, args.experiment_matcher, args.relationship,
+            args.required_scope, matcher_type=args.matcher_type)
         _print({"claim_test_id": link_id})
     elif cmd == "experiment-record":
         task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
@@ -359,6 +395,13 @@ def _dispatch(args, ledger: Ledger) -> int:
         return 0 if result["ok"] else 1
     elif cmd == "delete-task":
         _print(ledger.delete_task(args.task_id))
+    elif cmd == "metrics":
+        _print(ledger.metrics())
+    elif cmd == "verify-profiles":
+        from .remote import verify_profiles
+        result = verify_profiles()
+        _print(result)
+        return 0 if result["ok"] else 1
     elif cmd == "doctor":
         _print(_doctor(ledger, args.config))
     elif cmd == "writer":

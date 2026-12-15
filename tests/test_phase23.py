@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -217,11 +218,12 @@ class TestPhase3Guard(Phase23Case):
     def test_guard_timeout_fails_open_and_metrics(self):
         self.ledger.record_experiment("pytest test_x.py -q", task_id=self.task,
                                       exit_code=0, cwd=self.tmp.name)
-        result = handle_hook(
-            {"hook_event_name": "PreToolUse", "session_id": "s1",
-             "cwd": self.tmp.name, "task_id": self.task, "tool_name": "Bash",
-             "tool_input": {"command": "pytest -q test_x.py"},
-             "_simulate_guard_delay_ms": 200}, self.ledger)
+        with mock.patch.dict(os.environ, {"LEDGER_TEST_HOOKS": "1"}):
+            result = handle_hook(
+                {"hook_event_name": "PreToolUse", "session_id": "s1",
+                 "cwd": self.tmp.name, "task_id": self.task, "tool_name": "Bash",
+                 "tool_input": {"command": "pytest -q test_x.py"},
+                 "_simulate_guard_delay_ms": 200}, self.ledger)
         self.assertEqual(result, {})
         status = self.ledger.status(self.task)
         self.assertGreaterEqual(status["metrics"]["degraded_coverage"], 1)

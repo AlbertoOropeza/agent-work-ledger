@@ -16,8 +16,8 @@ from . import db as dbmod
 from .classifier import classify
 from .normalization import normalize_command, normalize_statement, statements_equivalent
 from .redaction import redact
-from .remote import (detect_async_submit, parse_adf_create_run,
-                     parse_databricks_submit)
+from .remote import (detect_async_submit, extract_remote_context,
+                     parse_adf_create_run, parse_databricks_submit)
 
 DEFAULT_USER = "user_local"
 
@@ -37,11 +37,107 @@ def default_db_path() -> Path:
     return Path.cwd() / ".agent-work-ledger" / "ledger.db"
 
 
+SCOPE_RANK = {"none": 0, "unit": 1, "integration": 2, "production": 3}
+
+
+def scope_rank(scope: str | None) -> int:
+    return SCOPE_RANK.get(str(scope or "none").lower(), 0)
+
+
+def parse_matcher(matcher: str | None, matcher_type: str | None = None,
+                  matcher_json: str | dict | None = None) -> dict:
+    """Parse legacy and structured claim matchers.
+
+    Supported: plain argv token (legacy), ``tool:pytest``,
+    ``argv_contains:a,b``, ``argv_regex:pattern``, or a JSON object such as
+    ``{"tool":"pytest","argv_contains":["test_x"],"argv_regex":"..."}``.
+    Plain matchers match argv tokens/basename/stem, never substrings, so
+    ``test`` does not match ``contest.py``.
+    """
+    if isinstance(matcher_json, dict):
+        data = dict(matcher_json)
+    elif matcher_json:
+        try:
+            data = json.loads(matcher_json)
+            if not isinstance(data, dict):
+                data = {}
+        except (json.JSONDecodeError, TypeError):
+            data = {}
+    else:
+        data = {}
+    text = str(matcher or "").strip()
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                data = {**parsed, **data}
+                text = ""
+        except json.JSONDecodeError:
+            pass
+    for prefix, key in (("tool:", "tool"), ("argv_contains:", "argv_contains"),
+                        ("argv_regex:", "argv_regex")):
+        if text.lower().startswith(prefix):
+            value = text[len(prefix):].strip()
+            data[key] = ([v.strip() for v in value.split(",") if v.strip()]
+                         if key == "argv_contains" else value)
+            text = ""
+            break
+    if matcher_type and text:
+        if matcher_type == "argv_contains":
+            data["argv_contains"] = [v.strip() for v in text.split(",") if v.strip()]
+        elif matcher_type in ("tool", "argv_regex"):
+            data[matcher_type] = text
+        else:
+            data.setdefault("argv_contains", [text])
+    elif text:
+        data.setdefault("argv_contains", [text])
+    contains = data.get("argv_contains") or []
+    if isinstance(contains, str):
+        contains = [contains]
+    data["argv_contains"] = [str(v) for v in contains]
+    return data
+
+
+def _token_matches(token: str, wanted: str) -> bool:
+    token = str(token).replace("\\", "/")
+    wanted = str(wanted).replace("\\", "/")
+    base = token.rsplit("/", 1)[-1].split("::")[0]
+    stem = base.rsplit(".", 1)[0] if "." in base else base
+    wanted_base = wanted.rsplit("/", 1)[-1]
+    wanted_stem = wanted_base.rsplit(".", 1)[0] if "." in wanted_base else wanted_base
+    return (token == wanted or base == wanted_base or stem == wanted_stem
+            or wanted in token.split("/") or token.endswith("/" + wanted))
+
+
+def matcher_matches(matcher: str | None, command: str,
+                    cwd: str | None = None, matcher_type: str | None = None,
+                    matcher_json: str | dict | None = None) -> bool:
+    spec = parse_matcher(matcher, matcher_type, matcher_json)
+    if not spec:
+        return False
+    norm = normalize_command(command or "", cwd)
+    tokens = [tok for seg in norm.segments for tok in seg] or norm.canonical_argv
+    if spec.get("tool") and (norm.tool or "").lower() != str(spec["tool"]).lower():
+        return False
+    for wanted in spec.get("argv_contains") or []:
+        if not any(_token_matches(tok, wanted) for tok in tokens):
+            return False
+    pattern = spec.get("argv_regex")
+    if pattern:
+        try:
+            if not re.search(str(pattern), " ".join(tokens)):
+                return False
+        except re.error:
+            return False
+    return bool(spec.get("tool") or spec.get("argv_contains") or pattern)
+
+
 class Ledger:
     def __init__(self, path: str | Path | None = None):
         self.path = Path(path) if path else default_db_path()
         self.conn: sqlite3.Connection = dbmod.connect(self.path)
         self._norm_cache: dict[tuple[str, str], tuple[float, object]] = {}
+        self._refreshing_staleness = False
         self.ensure_user(DEFAULT_USER)
 
     def close(self) -> None:
@@ -134,48 +230,85 @@ class Ledger:
             (limit,)).fetchall()
         return [dict(r) for r in rows]
 
+    @staticmethod
+    def _norm_repo_path(value: str | None) -> str:
+        if not value:
+            return ""
+        text = str(value).replace("\\", "/").rstrip("/")
+        return text.casefold() if os.name == "nt" else text
+
+    @classmethod
+    def _repo_matches(cls, repo_path: str | None, cwd: str | None) -> bool:
+        repo, here = cls._norm_repo_path(repo_path), cls._norm_repo_path(cwd)
+        return bool(repo and here and (here == repo
+                                       or here.startswith(repo + "/")))
+
+    @staticmethod
+    def _detect_branch(cwd: str | None) -> str | None:
+        if not cwd:
+            return None
+        current = Path(cwd)
+        for parent in [current, *current.parents]:
+            head = parent / ".git" / "HEAD"
+            try:
+                text = head.read_text(encoding="utf-8").strip()
+            except OSError:
+                continue
+            return text.rsplit("/", 1)[-1] if text.startswith("ref:") else text[:12]
+        return None
+
     def resolve_task(self, task_id: str | None = None,
-                     cwd: str | None = None) -> str:
-        if task_id and self.get_task(task_id):
-            return task_id
-        env_task = os.environ.get("LEDGER_TASK_ID")
-        if env_task and self.get_task(env_task):
-            return env_task
-        if cwd:
-            row = self.conn.execute(
-                "SELECT task_id FROM tasks WHERE repo_path=? AND status='active'"
-                " ORDER BY updated_at DESC LIMIT 1", (cwd,)).fetchone()
-            if row:
-                return row[0]
-        row = self.conn.execute(
-            "SELECT task_id FROM tasks WHERE status='active'"
-            " ORDER BY updated_at DESC LIMIT 1").fetchone()
-        if row:
-            return row[0]
-        return self.create_task("Default task", status="provisional",
-                                repo_path=cwd)
+                     cwd: str | None = None,
+                     branch: str | None = None) -> str:
+        info = self.resolve_task_info(task_id, cwd=cwd, branch=branch)
+        if info.get("ambiguous"):
+            raise ValueError(
+                "ambiguous task resolution; set LEDGER_TASK_ID or pass "
+                f"task_id explicitly. Candidates: {info['candidates']}")
+        return info["task_id"]
 
     def resolve_task_info(self, task_id: str | None = None,
-                          cwd: str | None = None) -> dict:
+                          cwd: str | None = None,
+                          branch: str | None = None) -> dict:
+        """Repo/branch-scoped resolution.
+
+        A wrong resume pack is worse than none: multiple active tasks in
+        scope (or globally, when cwd matches none) are ambiguous and no
+        task is guessed. Global fallback applies only to a single active
+        task.
+        """
         if task_id and self.get_task(task_id):
             return {"task_id": task_id, "ambiguous": False, "candidates": [task_id]}
         env_task = os.environ.get("LEDGER_TASK_ID")
         if env_task and self.get_task(env_task):
             return {"task_id": env_task, "ambiguous": False, "candidates": [env_task]}
-        candidates: list[str] = []
+        active = [dict(r) for r in self.conn.execute(
+            "SELECT * FROM tasks WHERE status='active'"
+            " ORDER BY updated_at DESC")]
+        candidates: list[dict] = []
         if cwd:
-            candidates = [r[0] for r in self.conn.execute(
-                "SELECT task_id FROM tasks WHERE repo_path=? AND status='active'"
-                " ORDER BY updated_at DESC", (cwd,))]
+            candidates = [t for t in active
+                          if self._repo_matches(t.get("repo_path"), cwd)]
+            if candidates:
+                longest = max(len(self._norm_repo_path(t.get("repo_path")))
+                              for t in candidates)
+                candidates = [t for t in candidates
+                              if len(self._norm_repo_path(t.get("repo_path"))) == longest]
+                effective_branch = branch or self._detect_branch(cwd)
+                if effective_branch:
+                    branch_matches = [t for t in candidates
+                                      if t.get("branch") == effective_branch]
+                    if branch_matches:
+                        candidates = branch_matches
         if not candidates:
-            candidates = [r[0] for r in self.conn.execute(
-                "SELECT task_id FROM tasks WHERE status='active'"
-                " ORDER BY updated_at DESC")]
-        if candidates:
-            return {"task_id": candidates[0], "ambiguous": len(candidates) > 1,
-                    "candidates": candidates}
+            candidates = active  # global fallback, single-active only below
+        ids = [t["task_id"] for t in candidates]
+        if len(ids) == 1:
+            return {"task_id": ids[0], "ambiguous": False, "candidates": ids}
+        if len(ids) > 1:
+            return {"task_id": None, "ambiguous": True, "candidates": ids}
         provisional = self.create_task("Default task", status="provisional",
-                                       repo_path=cwd)
+                                       repo_path=cwd, branch=branch)
         return {"task_id": provisional, "ambiguous": False,
                 "candidates": [provisional], "provisional": True}
 
@@ -317,20 +450,32 @@ class Ledger:
             item = dict(row)
             item["excerpt"] = redact(item.pop("text"))[:300]
             results.append(item)
-        # Claims are searchable too (README quick-start searches a claim).
+        # Claims are searchable too, including MCP-created proposals that
+        # never produced an event. Token-AND with escaped LIKE wildcards;
+        # FTS special characters in the query are already stripped to terms.
         if len(results) < limit:
-            like = "%" + "%".join(terms) + "%"
+            clauses, params = [], []
+            for term in terms:
+                clauses.append("v.statement LIKE ? ESCAPE '\\'")
+                params.append("%" + term.replace("\\", "\\\\")
+                              .replace("%", "\\%").replace("_", "\\_") + "%")
+            seen = {r["event_id"] for r in results}
             for row in self.conn.execute(
                     "SELECT c.claim_id, c.task_id, v.statement, v.status,"
                     " c.created_at FROM claims c JOIN claim_versions v"
-                    " ON v.claim_version_id=c.current_version_id"
-                    " WHERE v.statement LIKE ? ORDER BY c.created_at DESC LIMIT ?",
-                    (like, limit - len(results))):
+                    " ON v.claim_version_id=c.current_version_id WHERE "
+                    + " AND ".join(clauses)
+                    + " ORDER BY c.created_at DESC LIMIT ?",
+                    (*params, limit)):
+                if row[0] in seen:
+                    continue
                 results.append({
-                    "event_id": row[0], "task_id": row[1],
-                    "event_type": "claim", "created_at": row[4],
-                    "rank": None, "excerpt": redact(row[2])[:300],
-                    "status": row[3]})
+                    "event_id": row[0], "claim_id": row[0],
+                    "task_id": row[1], "event_type": "claim",
+                    "created_at": row[4], "rank": None,
+                    "excerpt": redact(row[2])[:300], "status": row[3]})
+                if len(results) >= limit:
+                    break
         return results
 
     # -- claims ------------------------------------------------------------
@@ -342,7 +487,10 @@ class Ledger:
                      user_id: str | None = DEFAULT_USER,
                      agent_actor_id: str = "human",
                      config_source_id: str | None = None,
-                     config_claim_id: str | None = None) -> str:
+                     config_claim_id: str | None = None,
+                     evidence_identity: dict | str | None = None,
+                     evidence_event_ids: list[str] | None = None,
+                     evidence_experiment_id: str | None = None) -> str:
         claim_id = new_id("claim")
         version_id = new_id("cv")
         ts = now_iso()
@@ -356,18 +504,27 @@ class Ledger:
             self.conn.execute(
                 "INSERT INTO claim_versions(claim_version_id, claim_id, version,"
                 " statement, status, confirmation_scope, evidence_level,"
-                " staleness_policy, valid_from, created_by_user_id,"
-                " created_by_agent_actor_id, created_at)"
-                " VALUES (?,?,1,?,?,?,?,?,?,?,?,?)",
+                " evidence_identity_json, evidence_event_ids_json,"
+                " evidence_experiment_id, staleness_policy, valid_from,"
+                " created_by_user_id, created_by_agent_actor_id, created_at)"
+                " VALUES (?,?,1,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (version_id, claim_id, redact(statement), status,
-                 confirmation_scope, evidence_level, staleness_policy, ts,
+                 confirmation_scope, evidence_level,
+                 evidence_identity if isinstance(evidence_identity, str)
+                 else json.dumps(evidence_identity) if evidence_identity else None,
+                 json.dumps(evidence_event_ids) if evidence_event_ids else None,
+                 evidence_experiment_id, staleness_policy, ts,
                  user_id, agent_actor_id, ts))
         return claim_id
 
-    def get_claim(self, claim_id: str) -> dict | None:
+    def get_claim(self, claim_id: str, refresh_staleness: bool = True) -> dict | None:
+        if refresh_staleness:
+            self.refresh_claim_staleness(claim_id=claim_id)
         row = self.conn.execute(
             "SELECT c.*, v.statement, v.status, v.confirmation_scope,"
-            " v.evidence_level, v.staleness_policy, v.version"
+            " v.evidence_level, v.evidence_identity_json,"
+            " v.evidence_event_ids_json, v.evidence_experiment_id,"
+            " v.staleness_policy, v.version"
             " FROM claims c JOIN claim_versions v"
             " ON v.claim_version_id = c.current_version_id"
             " WHERE c.claim_id=?", (claim_id,)).fetchone()
@@ -375,9 +532,12 @@ class Ledger:
 
     def list_claims(self, task_id: str | None = None,
                     status: str | None = None, limit: int = 100) -> list[dict]:
+        self.refresh_claim_staleness(task_id=task_id)
         query = ("SELECT c.claim_id, c.task_id, c.origin_type, v.statement,"
                  " v.status, v.confirmation_scope, v.evidence_level,"
-                 " v.staleness_policy, v.version FROM claims c"
+                 " v.evidence_identity_json, v.evidence_event_ids_json,"
+                 " v.evidence_experiment_id, v.staleness_policy, v.version"
+                 " FROM claims c"
                  " JOIN claim_versions v ON v.claim_version_id=c.current_version_id"
                  " WHERE 1=1")
         params: list = []
@@ -392,8 +552,10 @@ class Ledger:
     def _new_claim_version(self, claim_id: str, *, statement=None, status=None,
                            evidence_level=None, confirmation_scope=None,
                            staleness_policy=None, reason=None,
-                           user_id=None, agent_actor_id="system") -> str:
-        current = self.get_claim(claim_id)
+                           user_id=None, agent_actor_id="system",
+                           evidence_identity=None, evidence_event_ids=None,
+                           evidence_experiment_id=None) -> str:
+        current = self.get_claim(claim_id, refresh_staleness=False)
         if not current:
             raise KeyError(f"unknown claim {claim_id}")
         version_id = new_id("cv")
@@ -406,20 +568,80 @@ class Ledger:
             self.conn.execute(
                 "INSERT INTO claim_versions(claim_version_id, claim_id, version,"
                 " statement, status, confirmation_scope, evidence_level,"
-                " staleness_policy, valid_from, transition_reason,"
-                " created_by_user_id, created_by_agent_actor_id, created_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " evidence_identity_json, evidence_event_ids_json,"
+                " evidence_experiment_id, staleness_policy, valid_from,"
+                " transition_reason, created_by_user_id,"
+                " created_by_agent_actor_id, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (version_id, claim_id, current["version"] + 1,
                  redact(statement if statement is not None else current["statement"]),
                  status or current["status"],
                  confirmation_scope or current["confirmation_scope"],
                  evidence_level or current["evidence_level"],
+                 (evidence_identity if isinstance(evidence_identity, str)
+                  else json.dumps(evidence_identity) if evidence_identity is not None
+                  else current.get("evidence_identity_json")),
+                 (json.dumps(evidence_event_ids) if evidence_event_ids is not None
+                  else current.get("evidence_event_ids_json")),
+                 (evidence_experiment_id if evidence_experiment_id is not None
+                  else current.get("evidence_experiment_id")),
                  staleness_policy or current["staleness_policy"],
                  ts, reason, user_id, agent_actor_id, ts))
             self.conn.execute(
                 "UPDATE claims SET current_version_id=? WHERE claim_id=?",
                 (version_id, claim_id))
         return version_id
+
+    def refresh_claim_staleness(self, claim_id: str | None = None,
+                                task_id: str | None = None) -> list[str]:
+        """Supported -> stale when evidence file identity changes.
+
+        Checked on read (get/list/resume via list) and on change (Edit/Write
+        hook). Only identity_tracked claims with recorded file hashes can
+        go stale automatically; manual claims are untouched.
+        """
+        if self._refreshing_staleness:
+            return []
+        self._refreshing_staleness = True
+        changed: list[str] = []
+        try:
+            query = ("SELECT c.claim_id, v.evidence_identity_json FROM claims c"
+                     " JOIN claim_versions v"
+                     " ON v.claim_version_id=c.current_version_id"
+                     " WHERE v.status='supported'"
+                     " AND v.staleness_policy='identity_tracked'"
+                     " AND v.evidence_identity_json IS NOT NULL")
+            params: list = []
+            if claim_id:
+                query += " AND c.claim_id=?"; params.append(claim_id)
+            if task_id:
+                query += " AND c.task_id=?"; params.append(task_id)
+            for cid, identity_json in self.conn.execute(query, params).fetchall():
+                try:
+                    identity = json.loads(identity_json or "{}")
+                except json.JSONDecodeError:
+                    continue
+                files = identity.get("files") or {}
+                stale_reason = None
+                for path, expected in files.items():
+                    try:
+                        actual = hashlib.sha256(
+                            Path(path).read_bytes()).hexdigest()[:16]
+                    except OSError:
+                        stale_reason = f"evidence file missing: {path}"
+                        break
+                    if actual != expected:
+                        stale_reason = f"evidence file changed: {path}"
+                        break
+                if stale_reason:
+                    self._new_claim_version(
+                        cid, status="stale",
+                        reason=f"staleness check: {stale_reason}",
+                        agent_actor_id="system")
+                    changed.append(cid)
+        finally:
+            self._refreshing_staleness = False
+        return changed
 
     def confirm_claim(self, claim_id: str, user_id: str = DEFAULT_USER) -> dict:
         """Promotion to user_assertion. CLI layer enforces TTY authorization."""
@@ -467,16 +689,24 @@ class Ledger:
     def link_claim_test(self, claim_id: str, experiment_matcher: str,
                         relationship: str = "refutes_if_fails",
                         required_scope: str | None = None,
-                        experiment_id: str | None = None) -> str:
-        if not self.get_claim(claim_id):
+                        experiment_id: str | None = None,
+                        matcher_type: str | None = None,
+                        matcher_json: str | dict | None = None) -> str:
+        if not self.get_claim(claim_id, refresh_staleness=False):
             raise KeyError(f"unknown claim {claim_id}")
+        spec = parse_matcher(experiment_matcher, matcher_type, matcher_json)
+        resolved_type = matcher_type or (
+            "structured" if len(spec) > 1 or "tool" in spec
+            or "argv_regex" in spec else "argv_contains")
         link_id = new_id("ct")
         with self.conn:
             self.conn.execute(
                 "INSERT INTO claim_tests(claim_test_id, claim_id,"
-                " experiment_matcher, relationship, required_scope,"
-                " experiment_id, created_at) VALUES (?,?,?,?,?,?,?)",
-                (link_id, claim_id, experiment_matcher, relationship,
+                " experiment_matcher, matcher_type, matcher_json, relationship,"
+                " required_scope, experiment_id, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?)",
+                (link_id, claim_id, experiment_matcher, resolved_type,
+                 json.dumps(spec, sort_keys=True), relationship,
                  required_scope, experiment_id, now_iso()))
         return link_id
 
@@ -529,10 +759,21 @@ class Ledger:
                     "SELECT 1 FROM claim_tests WHERE claim_id=?"
                     " AND experiment_matcher=?", (claim_id, matcher)).fetchone()
                 if not exists:
+                    matcher_spec = {}
+                    if entry.get("tool"):
+                        matcher_spec["tool"] = entry["tool"]
+                    if entry.get("argv_contains"):
+                        matcher_spec["argv_contains"] = [
+                            v.strip() for v in entry["argv_contains"].split(",")
+                            if v.strip()]
+                    if entry.get("argv_regex"):
+                        matcher_spec["argv_regex"] = entry["argv_regex"]
                     self.link_claim_test(
                         claim_id, matcher,
                         entry.get("relationship", "refutes_if_fails"),
-                        entry.get("required_scope"))
+                        entry.get("required_scope"),
+                        matcher_type=entry.get("matcher_type"),
+                        matcher_json=matcher_spec or None)
             results.append({"claim_id": claim_id,
                             "config_claim_id": config_claim_id,
                             "changed": changed})
@@ -559,42 +800,90 @@ class Ledger:
                     (status, claim["current_version_id"]))
 
     def apply_experiment_outcome_to_claims(self, experiment: dict) -> None:
-        """Deterministic claim transitions from linked experiment outcomes."""
-        links = self.conn.execute(
-            "SELECT * FROM claim_tests WHERE experiment_id=?"
-            " OR (experiment_matcher IS NOT NULL AND ? LIKE '%' || experiment_matcher || '%')",
-            (experiment["experiment_id"], experiment.get("command") or "")).fetchall()
+        """Deterministic claim transitions from linked experiment outcomes.
+
+        Scope rule: evidence scope is the link required_scope, defaulting to
+        the claim scope. A supported claim is rejected only by contrary
+        assertion evidence at equal/greater scope (none<unit<integration<
+        production); weaker-scope evidence leaves it supported and records
+        needs_interpretation only for proposed/testing claims. Infra/config/
+        timeout outcomes never contradict a supported claim.
+        """
+        links = [dict(r) for r in self.conn.execute("SELECT * FROM claim_tests")]
         outcome = experiment.get("outcome_class")
+        command = experiment.get("command") or ""
+        try:
+            identity = json.loads(experiment.get("identity_json") or "{}")
+        except json.JSONDecodeError:
+            identity = {}
+        identity = {**identity, "experiment_id": experiment["experiment_id"],
+                    "identity_hash": experiment.get("identity_hash"),
+                    "command": command}
         for link in links:
-            claim = self.get_claim(link["claim_id"])
-            if not claim or claim["status"] not in ("testing", "proposed"):
+            linked = (link.get("experiment_id") == experiment["experiment_id"]
+                      or matcher_matches(link.get("experiment_matcher"), command,
+                                         matcher_type=link.get("matcher_type"),
+                                         matcher_json=link.get("matcher_json")))
+            if not linked:
+                continue
+            claim = self.get_claim(link["claim_id"], refresh_staleness=False)
+            if not claim or claim["status"] in ("blocked", "superseded"):
                 continue
             rel = link["relationship"]
             if rel in (None, "informational"):
                 continue
+            evidence_scope = link.get("required_scope") or claim["confirmation_scope"]
+            sufficient = scope_rank(evidence_scope) >= scope_rank(
+                claim["confirmation_scope"])
+            supports = ((rel == "supports_if_passes" and outcome in ("passed", "succeeded"))
+                        or (rel == "supports_if_fails" and outcome == "failed_assertion"))
+            refutes = ((rel == "refutes_if_fails" and outcome == "failed_assertion")
+                       or (rel == "refutes_if_passes" and outcome in ("passed", "succeeded")))
             if outcome in ("failed_infrastructure", "failed_configuration",
                            "failed_timeout", "unknown"):
-                self._transition_claim_in_place(claim["claim_id"],
-                                                "needs_interpretation")
-            elif outcome == "cancelled":
+                if claim["status"] in ("testing", "proposed"):
+                    self._transition_claim_in_place(claim["claim_id"],
+                                                    "needs_interpretation")
                 continue
-            elif rel == "supports_if_passes" and outcome in ("passed", "succeeded"):
-                self._new_claim_version(claim["claim_id"], status="supported",
-                                        evidence_level="test_result",
-                                        reason="linked experiment passed")
-            elif rel == "refutes_if_fails" and outcome == "failed_assertion":
-                self._new_claim_version(claim["claim_id"], status="rejected",
-                                        evidence_level="test_result",
-                                        reason="linked experiment failed assertion")
-            elif rel == "supports_if_fails" and outcome == "failed_assertion":
-                self._new_claim_version(claim["claim_id"], status="supported",
-                                        evidence_level="test_result",
-                                        reason="linked experiment failed as predicted")
-            elif rel == "refutes_if_passes" and outcome in ("passed", "succeeded"):
-                self._new_claim_version(claim["claim_id"], status="rejected",
-                                        evidence_level="test_result",
-                                        reason="linked experiment passed")
-            elif outcome in ("passed", "succeeded", "failed_assertion"):
+            if outcome == "cancelled":
+                continue
+            if supports and claim["status"] in ("testing", "proposed", "stale",
+                                                "needs_interpretation", "rejected"):
+                if claim["status"] == "rejected" and not sufficient:
+                    continue
+                event_id = self.add_event(
+                    "claim_supported",
+                    f"Claim {claim['claim_id']} supported by experiment "
+                    f"{experiment['experiment_id']}: {claim['statement']}",
+                    task_id=claim["task_id"])
+                self._new_claim_version(
+                    claim["claim_id"], status="supported",
+                    evidence_level="test_result",
+                    confirmation_scope=evidence_scope,
+                    staleness_policy="identity_tracked",
+                    evidence_identity=identity,
+                    evidence_event_ids=[event_id],
+                    evidence_experiment_id=experiment["experiment_id"],
+                    reason="linked experiment evidence supports claim")
+            elif refutes and claim["status"] in ("testing", "proposed",
+                                                 "needs_interpretation", "supported",
+                                                 "stale"):
+                if claim["status"] in ("supported", "stale") and not sufficient:
+                    continue
+                event_id = self.add_event(
+                    "claim_rejected",
+                    f"Claim {claim['claim_id']} rejected by experiment "
+                    f"{experiment['experiment_id']} at scope {evidence_scope}: "
+                    f"{claim['statement']}", task_id=claim["task_id"])
+                self._new_claim_version(
+                    claim["claim_id"], status="rejected",
+                    evidence_level="test_result",
+                    evidence_identity=identity,
+                    evidence_event_ids=[event_id],
+                    evidence_experiment_id=experiment["experiment_id"],
+                    reason="linked experiment evidence refutes claim")
+            elif outcome in ("passed", "succeeded", "failed_assertion") \
+                    and claim["status"] in ("testing", "proposed"):
                 self._transition_claim_in_place(claim["claim_id"],
                                                 "needs_interpretation")
 
@@ -661,7 +950,21 @@ class Ledger:
         completion_source = None
         completed_at = None
 
-        if remote_system and exit_code in (0, None) and stdout:
+        remote_context: dict = {}
+        if remote_system:
+            config = {}
+            if cwd:
+                cfg_path = Path(cwd) / ".ledger.yaml"
+                if cfg_path.is_file():
+                    try:
+                        from .config import parse_ledger_yaml
+                        config = parse_ledger_yaml(
+                            cfg_path.read_text(encoding="utf-8"))
+                    except OSError:
+                        config = {}
+            remote_context = extract_remote_context(command, config=config)
+        if remote_system and exit_code in (0, None):
+            # Empty/unparseable stdout is still a submit, never completed.
             submit = (parse_databricks_submit(stdout)
                       if remote_system == "databricks"
                       else parse_adf_create_run(stdout))
@@ -670,7 +973,8 @@ class Ledger:
             remote_state = "submitted" if remote_run_id else "unknown"
             status = status or "submitted"
             completion_source = "remote_state"
-            metadata = json.dumps(submit.metadata)
+            metadata = json.dumps({**submit.metadata,
+                                   "remote_context": remote_context})
         elif exit_code is not None:
             cls = classify(exit_code, norm.tool, str(stdout)[:50000], str(stderr)[:50000])
             status = status or cls.status
@@ -708,11 +1012,13 @@ class Ledger:
                         "UPDATE experiments SET status=?, completion_source=?,"
                         " completed_at=?, exit_code=?, outcome_class=?,"
                         " remote_system=?, remote_run_id=?,"
-                        " remote_run_metadata_json=?, remote_state=?,"
-                        " run_id_extraction_failed=?, heartbeat_at=?"
+                        " remote_run_metadata_json=?, remote_context_json=?,"
+                        " remote_state=?, run_id_extraction_failed=?,"
+                        " heartbeat_at=?"
                         " WHERE experiment_id=?",
                         (status, completion_source, completed_at, exit_code,
                          outcome_class, remote_system, remote_run_id, metadata,
+                         json.dumps(remote_context) if remote_context else None,
                          remote_state, extraction_failed, ts, experiment_id))
                     self.conn.execute(
                         "UPDATE session_pending_experiment SET claimed_at=?,"
@@ -732,14 +1038,15 @@ class Ledger:
                 " completion_source, cost_class, started_at, heartbeat_at,"
                 " expires_at, completed_at, exit_code, outcome_class,"
                 " remote_system, remote_run_id, remote_run_metadata_json,"
-                " remote_state, run_id_extraction_failed)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " remote_context_json, remote_state, run_id_extraction_failed)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (experiment_id, task_id, user_id, session_id,
                  root_session_id or session_id, agent_actor_id, redact(str(command))[:5000],
                  norm.identity_hash, norm.to_json(), norm.confidence, status,
                  completion_source, cost_class, ts, ts, expires, completed_at,
                  exit_code, outcome_class, remote_system, remote_run_id,
-                 metadata, remote_state, extraction_failed))
+                 metadata, json.dumps(remote_context) if remote_context else None,
+                 remote_state, extraction_failed))
         experiment = self.get_experiment(experiment_id)
         if status == "in_flight":
             self.transition_linked_claims(command, experiment)
@@ -748,18 +1055,19 @@ class Ledger:
         return experiment
 
     def transition_linked_claims(self, command: str, experiment: dict) -> None:
-        links = self.conn.execute(
-            "SELECT claim_id, experiment_matcher FROM claim_tests").fetchall()
-        for claim_id, matcher in links:
-            if matcher and matcher in command:
-                claim = self.get_claim(claim_id)
+        links = [dict(r) for r in self.conn.execute("SELECT * FROM claim_tests")]
+        for link in links:
+            if matcher_matches(link.get("experiment_matcher"), command,
+                               matcher_type=link.get("matcher_type"),
+                               matcher_json=link.get("matcher_json")):
+                claim = self.get_claim(link["claim_id"], refresh_staleness=False)
                 if claim and claim["status"] == "proposed":
-                    self._transition_claim_in_place(claim_id, "testing")
+                    self._transition_claim_in_place(link["claim_id"], "testing")
                     with self.conn:
                         self.conn.execute(
                             "UPDATE claim_tests SET experiment_id=?"
-                            " WHERE claim_id=? AND experiment_matcher=?",
-                            (experiment["experiment_id"], claim_id, matcher))
+                            " WHERE claim_test_id=?",
+                            (experiment["experiment_id"], link["claim_test_id"]))
 
     def get_experiment(self, experiment_id: str) -> dict | None:
         row = self.conn.execute(
@@ -962,6 +1270,84 @@ class Ledger:
                 "SELECT * FROM session_pending_experiment WHERE pending_id=?",
                 (row[0],)).fetchone()
             return dict(claimed) if claimed else None
+
+    def metrics(self) -> dict:
+        def count(sql, params=()):
+            return self.conn.execute(sql, params).fetchone()[0]
+        total_exp = count("SELECT COUNT(*) FROM experiments")
+        by_confidence = {r[0] or "unknown": r[1] for r in self.conn.execute(
+            "SELECT identity_confidence, COUNT(*) FROM experiments"
+            " GROUP BY identity_confidence")}
+        downgrades = {r[0]: r[1] for r in self.conn.execute(
+            "SELECT downgrade_reason, COUNT(*) FROM experiments"
+            " WHERE downgrade_reason IS NOT NULL GROUP BY downgrade_reason")}
+        if not downgrades:
+            # Probable identity without explicit reason still counts.
+            probable = by_confidence.get("probable", 0)
+            if probable:
+                downgrades = {"probable_identity": probable}
+        return {
+            "identity_coverage": {
+                "total_experiments": total_exp,
+                "by_confidence": by_confidence,
+                "exact_ratio": (by_confidence.get("exact", 0) / total_exp
+                                if total_exp else None)},
+            "guard": {
+                "blocks": count("SELECT COUNT(*) FROM events WHERE event_type='guard_block'"),
+                "warnings": count("SELECT COUNT(*) FROM events WHERE event_type='guard_warn'"),
+                "overrides_consumed": count("SELECT COUNT(*) FROM events WHERE event_type='guard_override'"),
+                "overrides_issued": count("SELECT COUNT(*) FROM overrides"),
+                "degraded_coverage": count("SELECT COUNT(*) FROM events WHERE event_type='degraded_coverage'")},
+            "poller": {
+                "submitted": count("SELECT COUNT(*) FROM experiments WHERE status='submitted'"),
+                "unknown_remote": count("SELECT COUNT(*) FROM experiments WHERE status='submitted' AND remote_state='unknown'"),
+                "extraction_failures": count("SELECT COUNT(*) FROM experiments WHERE run_id_extraction_failed=1"),
+                "failures": count("SELECT COALESCE(SUM(consecutive_poller_failures),0) FROM experiments"),
+                "experiments_with_poller_error": count("SELECT COUNT(*) FROM experiments WHERE poller_error IS NOT NULL"),
+                "unvalidated_profiles": True},
+            "downgrade_reasons": downgrades,
+            "claims_by_status": {r[0]: r[1] for r in self.conn.execute(
+                "SELECT v.status, COUNT(*) FROM claims c JOIN claim_versions v"
+                " ON v.claim_version_id=c.current_version_id GROUP BY v.status")},
+        }
+
+    def poller_update_experiment(self, experiment_id: str,
+                                 fields: dict) -> dict | None:
+        """Low-priority writer op: poller state/error updates only."""
+        allowed = {"remote_state", "remote_state_checked_at",
+                   "last_successful_remote_check_at", "poller_error",
+                   "consecutive_poller_failures", "next_poll_at", "status",
+                   "outcome_class", "completion_source", "completed_at"}
+        updates = {k: v for k, v in (fields or {}).items() if k in allowed}
+        if updates:
+            assignments = ", ".join(f"{k}=?" for k in updates)
+            with self.conn:
+                self.conn.execute(
+                    f"UPDATE experiments SET {assignments} WHERE experiment_id=?",
+                    (*updates.values(), experiment_id))
+        return self.get_experiment(experiment_id)
+
+    def poller_complete_experiment(self, experiment_id: str, state: str,
+                                   status: str, outcome_class: str,
+                                   checked_at: str) -> dict | None:
+        """Terminal poller transition + claim outcome + event, atomically
+        routed through the writer when the daemon is present."""
+        self.poller_update_experiment(experiment_id, {
+            "remote_state": state, "remote_state_checked_at": checked_at,
+            "last_successful_remote_check_at": checked_at,
+            "poller_error": None, "consecutive_poller_failures": 0,
+            "next_poll_at": None, "status": status,
+            "outcome_class": outcome_class,
+            "completion_source": "remote_state", "completed_at": checked_at})
+        updated = self.get_experiment(experiment_id)
+        if updated:
+            self.apply_experiment_outcome_to_claims(updated)
+            self.add_event(
+                "remote_completed",
+                f"{updated.get('remote_system')} run "
+                f"{updated.get('remote_run_id')} -> {state}",
+                task_id=updated.get("task_id"))
+        return updated
 
     def status(self, task_id: str | None = None) -> dict:
         counts = {}

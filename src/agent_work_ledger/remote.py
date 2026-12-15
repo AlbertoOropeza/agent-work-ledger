@@ -98,3 +98,75 @@ def detect_async_submit(command: str) -> str | None:
     if re.search(r"\baz\s+datafactory\s+pipeline\s+create-run\b", text):
         return "adf"
     return None
+
+
+def _flag_value(argv: list[str], *names: str) -> str | None:
+    for i, tok in enumerate(argv):
+        for name in names:
+            if tok == name and i + 1 < len(argv):
+                return argv[i + 1]
+            if tok.startswith(name + "="):
+                return tok.split("=", 1)[1]
+    return None
+
+
+def extract_remote_context(command: str, environ: dict | None = None,
+                           config: dict | None = None) -> dict:
+    """Persist non-secret routing context needed to poll async jobs.
+
+    ADF pipeline-run show requires factory + resource group. Values come
+    from the submit command first, then explicit ledger env/config. No
+    credentials are read or stored.
+    """
+    import os, shlex
+    env = os.environ if environ is None else environ
+    cfg = config or {}
+    try:
+        argv = shlex.split(command or "")
+    except ValueError:
+        argv = (command or "").split()
+    system = detect_async_submit(command)
+    if system == "adf":
+        context = {
+            "factory_name": (_flag_value(argv, "--factory-name", "--account-name")
+                             or env.get("LEDGER_ADF_FACTORY_NAME")
+                             or cfg.get("adf_factory_name")
+                             or cfg.get("factory_name")),
+            "resource_group": (_flag_value(argv, "--resource-group", "-g")
+                               or env.get("LEDGER_ADF_RESOURCE_GROUP")
+                               or cfg.get("adf_resource_group")
+                               or cfg.get("resource_group")),
+            "pipeline_name": (_flag_value(argv, "--name", "--pipeline-name")
+                              or cfg.get("adf_pipeline_name")),
+        }
+        return {k: v for k, v in context.items() if v}
+    if system == "databricks":
+        context = {"profile": _flag_value(argv, "--profile", "-p")
+                   or env.get("LEDGER_DATABRICKS_PROFILE")
+                   or cfg.get("databricks_profile")}
+        return {k: v for k, v in context.items() if v}
+    return {}
+
+
+def verify_profiles() -> dict:
+    """Dry-run extractor fixtures. No network, no credentials."""
+    fixtures = [
+        ("databricks_submit", parse_databricks_submit('{"run_id": 123}').remote_run_id == "123"),
+        ("databricks_submit_empty", parse_databricks_submit("").extraction_failed),
+        ("adf_create_run", parse_adf_create_run('{"runId": "abc"}').remote_run_id == "abc"),
+        ("adf_create_run_empty", parse_adf_create_run("").extraction_failed),
+        ("databricks_get_run_success", parse_databricks_get_run(
+            '{"state":{"life_cycle_state":"TERMINATED","result_state":"SUCCESS"}}') == "succeeded"),
+        ("adf_pipeline_run_success", parse_adf_pipeline_run(
+            '{"status":"Succeeded"}') == "succeeded"),
+        ("adf_context", extract_remote_context(
+            "az datafactory pipeline create-run --factory-name f "
+            "--resource-group rg --name p") == {
+                "factory_name": "f", "resource_group": "rg",
+                "pipeline_name": "p"}),
+    ]
+    return {"ok": all(ok for _, ok in fixtures),
+            "unvalidated_profiles": True,
+            "fixtures": [{"name": n, "ok": bool(ok)} for n, ok in fixtures],
+            "note": "Fixture dry-run only; profiles remain unvalidated "
+                    "against real Databricks/ADF environments."}

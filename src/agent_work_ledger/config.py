@@ -38,8 +38,8 @@ def parse_ledger_yaml(text: str) -> dict:
                 current_list = "claim_tests"
             else:
                 current_list = None
-                if key == "project" and value:
-                    config["project"] = _scalar(value)
+                if value:
+                    config[key] = _scalar(value)
             continue
         if current_list == "claim_tests":
             item = re.match(r"^\s*-\s+([A-Za-z_][\w-]*):\s*(.+?)\s*$", line)
@@ -96,6 +96,10 @@ def check_config(config_path: str | Path, root: str | Path | None = None,
         for required in ("id", "statement", "experiment_matcher"):
             if not claim.get(required):
                 errors.append(f"claim_tests entry missing {required}: {claim}")
+        matcher_type = claim.get("matcher_type")
+        if matcher_type and matcher_type not in (
+                "argv_contains", "argv_regex", "tool", "structured", "legacy"):
+            errors.append(f"claim_tests entry invalid matcher_type: {claim}")
     if changed_files:
         declared = config["declared_paths"] + config["watch_paths"]
         for changed in changed_files:

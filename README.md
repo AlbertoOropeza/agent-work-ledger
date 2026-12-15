@@ -218,3 +218,45 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 ## License
 
 MIT. See `LICENSE`.
+
+## Hardening update (external review)
+
+- Claim evidence is closed-loop: supported/rejected versions store
+  `evidence_identity_json` (canonical argv, env hashes, file hashes),
+  `evidence_event_ids_json`, and `evidence_experiment_id`. Supported
+  identity-tracked claims become `stale` on read or Edit/Write when an
+  evidence file changes or disappears.
+- Scope order is `none < unit < integration < production`. Contrary
+  evidence rejects a supported claim only at equal/greater scope
+  (link `required_scope`, defaulting to claim scope). Infrastructure,
+  configuration, and timeout outcomes never contradict supported claims.
+- Claim matchers are structured and argv-based: plain token, `tool:pytest`,
+  `argv_contains:a,b`, `argv_regex:pattern`, or JSON
+  `{"tool":"pytest","argv_contains":["test_x"]}`. Plain matchers match
+  argv token/basename/stem, never substrings (`test` != `contest.py`).
+- Task resolution is repo/branch scoped. Ambiguous scope returns a task
+  index and guesses nothing; global fallback requires exactly one active
+  task. Set `LEDGER_TASK_ID` to disambiguate.
+- Async submit with empty stdout is `submitted`/`unknown` with
+  `run_id_extraction_failed=1`, never completed. ADF factory/resource-group
+  context is persisted from the submit command, `LEDGER_ADF_*` env, or
+  `.ledger.yaml` (`adf_factory_name`, `adf_resource_group`); missing context
+  is reported as `missing_context`, never polled with a bogus command.
+- Shims fail open on import (POSIX exec fallback, Windows `.cmd` import
+  check), preserve stdin/TTY/streaming, tee async stdout with bounded
+  head+tail capture, and propagate `LEDGER_SESSION_ID`,
+  `LEDGER_ROOT_SESSION_ID`, and `LEDGER_TASK_ID`.
+- Poller writes route through the writer low-priority lane when the daemon
+  is present, with direct-SQLite fallback. Writer priority reorders queued
+  work only; running operations are not preempted. POSIX writer socket is
+  chmod 0600.
+- New commands: `ledger metrics --json` and
+  `ledger verify-profiles --json` (fixture dry-run only; Databricks/ADF
+  profiles remain unvalidated against real environments).
+- CI: `.github/workflows/tests.yml` exists locally (Linux/macOS/Windows x
+  Python 3.11-3.13) but the GitHub integration used for snapshot pushes
+  lacks workflow-file permission. Manual step: repository owner adds that
+  exact file via GitHub web UI or a PAT/OAuth token with `workflow` scope,
+  then confirms the Actions run is green. Until then CI is not observed
+  green; local `bash scripts/verify.sh` and `bash scripts/e2e.sh` are the
+  verification gate.

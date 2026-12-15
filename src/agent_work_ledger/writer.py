@@ -3,7 +3,9 @@
 POSIX: Unix socket beside the DB. Windows (or forced): TCP loopback on
 127.0.0.1 with an ephemeral port; endpoint + random token are written to
 ``writer.endpoint.json`` beside the DB and every request must present
-the token. Priority lanes: guard (0) > normal (1) > poller (2). If the
+the token. Priority lanes: guard (0) > normal (1) > poller (2). Lanes reorder
+queued work only; a running operation is not preempted (no chunking), so
+callers keep client timeouts and fail open. If the
 writer is absent or dead, callers fall back to direct SQLite access; the
 daemon is an optimization for write contention, never a hard dependency.
 """
@@ -28,7 +30,9 @@ from .platform_support import (default_writer_endpoint, detached_popen_kwargs,
 PRIORITIES = {"guard": 0, "normal": 1, "poller": 2}
 _ALLOWED_OPS = {"ping", "status", "add_event", "check_experiment",
                 "record_experiment", "create_task", "create_claim",
-                "heartbeat_experiment", "expire_reservations"}
+                "heartbeat_experiment", "expire_reservations",
+                "poller_update_experiment", "poller_complete_experiment",
+                "metrics", "refresh_claim_staleness"}
 
 
 def default_socket_path(db_path: str | Path) -> Path:
@@ -116,6 +120,10 @@ class WriterServer:
         else:
             srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             srv.bind(str(self.socket_path))
+            try:
+                os.chmod(self.socket_path, 0o600)
+            except OSError:
+                pass
         srv.listen(64)
         srv.settimeout(0.5)
         worker = threading.Thread(target=self._worker, daemon=True)

@@ -110,7 +110,9 @@ Decision rules:
 | Resume pack lists a primary next action | Start work from the primary next action. |
 | Resume pack lists rejected approaches | Never repropose a rejected approach without a material change. State the material change first. |
 | Resume pack lists in-flight experiments | Check experiment state before repeating a command. |
-| Resume pack lists submitted experiments | Treat submitted experiments as unfinished. Run `ledger poller run-once --json` only after user approval for remote checks. |
+| Resume pack lists submitted experiments | Treat submitted experiments as unfinished. Run `ledger poller run-once --json
+ledger metrics --json
+ledger verify-profiles --json` only after user approval for remote checks. |
 | Resume pack lists omitted items | Run `ledger resume --overflow`. Read the overflow brief. |
 | Multiple tasks match the workspace | Ask user for a task ID. Never guess a task ID. |
 | No task exists | Create one task with `ledger task-create`. |
@@ -390,6 +392,8 @@ Rules:
 
 ```bash
 ledger poller run-once --json
+ledger metrics --json
+ledger verify-profiles --json
 ledger poller daemon --interval 30 --max-iterations 10 --json
 ```
 
@@ -607,3 +611,17 @@ Next:
 
 Never write `done` before verification commands pass.
 Never hide a failed verification command.
+
+## 22. Hardening rules
+
+- Supported claim with changed evidence files becomes `stale` on read/Edit.
+- Scope order: `none < unit < integration < production`. Weaker-scope
+  evidence never rejects a stronger-scope supported claim.
+- Matcher `test` never matches `contest.py`. Use `tool:`, `argv_contains:`,
+  `argv_regex:`, or JSON structured matchers.
+- Ambiguous task resolution: stop, read candidates, ask user for task ID.
+  Never guess. Set `LEDGER_TASK_ID` only with the exact user-provided ID.
+- ADF poller missing factory/resource-group means `missing_context`.
+  Never invent factory or resource-group values.
+- `ledger verify-profiles --json` is a fixture dry-run only. Profiles stay
+  unvalidated until checked against real Databricks/ADF.
