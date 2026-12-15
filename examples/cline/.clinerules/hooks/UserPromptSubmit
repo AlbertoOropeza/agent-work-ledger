@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Agent Work Ledger Cline hook (simulated payload shape, fail-open).
+# Set LEDGER_BIN if `ledger` is not on PATH.
+exec "${LEDGER_BIN:-ledger}" hook --format cline

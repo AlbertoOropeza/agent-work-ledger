@@ -2027,5 +2027,11 @@
     "adf": "simulated only; cloudemu v2.15.1 factory CRUD only, pipeline sub-resources 404; LocalStack Azure excludes Data Factory",
     "bigquery": "goccy/bigquery-emulator v0.6.1 REST emulator-validated (query/jobs/cancel, ledger poller); real GCP unvalidated",
     "windows": "simulated branches; Wine 9.0 crashed in VM; see docs/windows-testing.md"
+  },
+  "adapters": {
+    "claude_code": "ledger hook (default, unchanged)",
+    "cline": "ledger hook --format cline; examples/cline/; simulated payloads",
+    "opencode": "ledger hook --format opencode; examples/opencode/ plugin; simulated payloads",
+    "shared_db": "one SQLite DB; cross-agent duplicate blocking tested"
   }
 }

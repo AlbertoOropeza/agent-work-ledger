@@ -625,3 +625,7 @@ Never hide a failed verification command.
   Never invent factory or resource-group values.
 - `ledger verify-profiles --json` is a fixture dry-run only. Profiles stay
   unvalidated until checked against real Databricks/ADF.
+## Adapters
+
+- Claude Code: `ledger hook` (default). Cline: `ledger hook --format cline`. OpenCode plugin calls `ledger hook --format opencode`.
+- All agents share one DB; duplicate experiments block across agents. See docs/adapters.md.

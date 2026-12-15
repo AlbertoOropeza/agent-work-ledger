@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "agent-work-ledger": {
+      "command": "ledger",
+      "args": ["mcp"],
+      "disabled": false,
+      "autoApprove": ["ledger_status", "ledger_search", "ledger_resume"]
+    }
+  }
+}

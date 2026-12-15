@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .config import check_config, parse_ledger_yaml
 from .core import Ledger, default_db_path
+from .adapters import handle_adapter_hook
 from .hooks import handle_hook
 from .mcp_server import serve as mcp_serve
 from .resume import build_overflow_brief, build_reduced_index, build_resume_pack
@@ -184,7 +185,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("task-promote"); p.add_argument("task_id")
     p.add_argument("--title", default=None)
 
-    sub.add_parser("hook")
+    p = sub.add_parser("hook")
+    p.add_argument("--format", default="claude",
+                   choices=["claude", "cline", "opencode"],
+                   help="hook payload format (default claude, unchanged)")
     sub.add_parser("mcp")
 
     p = sub.add_parser("check-config")
@@ -243,10 +247,14 @@ def main(argv: list[str] | None = None) -> int:
         try:
             payload = json.loads(sys.stdin.read() or "{}")
             ledger = Ledger(args.db)
-            result = handle_hook(payload, ledger)
+            result = handle_adapter_hook(args.format, payload, ledger)
             ledger.close()
         except Exception:
-            result = {}
+            result = ({"cancel": False, "contextModification": None,
+                       "errorMessage": None} if args.format == "cline"
+                      else {"decision": "allow", "reason": None,
+                            "additionalContext": None}
+                      if args.format == "opencode" else {})
         print(json.dumps(result))
         return 0
 

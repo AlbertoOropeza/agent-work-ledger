@@ -261,3 +261,6 @@ MIT. See `LICENSE`.
   then confirms the Actions run is green. Until then CI is not observed
   green; local `bash scripts/verify.sh` and `bash scripts/e2e.sh` are the
   verification gate.
+## Agent adapters
+
+Claude Code, Cline, and OpenCode share one ledger database via additive adapters. See [docs/adapters.md](docs/adapters.md) and `examples/cline/`, `examples/opencode/`.
