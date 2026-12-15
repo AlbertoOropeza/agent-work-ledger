@@ -4,20 +4,54 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-work-ledger"
-version = "0.1.0"
-description = "Deterministic local work ledger for AI coding agents: capture, claims, resume packs, and experiment guard."
+# Minor bump for the lifecycle/distribution overhaul. Coordinator: unify
+# src/agent_work_ledger/__init__.py __version__ and agent-manifest.json
+# before tagging (docs/release-checklist.md).
+version = "0.2.0"
+description = "Deterministic local work ledger for AI coding agents: automatic capture, evidence-scoped claims, resume packs, and an experiment guard that blocks repeats."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Alberto Oropeza" }]
-dependencies = []
+keywords = [
+    "ai-agents",
+    "coding-agents",
+    "claude-code",
+    "cline",
+    "opencode",
+    "agent-memory",
+    "mcp",
+    "sqlite",
+    "fts5",
+    "local-first",
+    "developer-tools",
+]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Utilities",
 ]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/AlbertoOropeza/agent-work-ledger"
+Repository = "https://github.com/AlbertoOropeza/agent-work-ledger"
+Documentation = "https://github.com/AlbertoOropeza/agent-work-ledger#docs"
+Issues = "https://github.com/AlbertoOropeza/agent-work-ledger/issues"
+Changelog = "https://github.com/AlbertoOropeza/agent-work-ledger/blob/HEAD/CHANGELOG.md"
+Readiness = "https://github.com/AlbertoOropeza/agent-work-ledger/blob/HEAD/docs/readiness.md"
 
 [project.scripts]
 ledger = "agent_work_ledger.cli:main"

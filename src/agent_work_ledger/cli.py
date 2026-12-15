@@ -14,7 +14,16 @@ from .adapters import handle_adapter_hook
 from .hooks import handle_hook
 from .mcp_server import serve as mcp_serve
 from .resume import build_overflow_brief, build_reduced_index, build_resume_pack
-from .pilot import pilot_report, setup_project, why_blocked
+from .pilot import pilot_report, why_blocked
+from .product import (doctor_fix, error_hint, render_doctor, render_export_summary,
+                      render_import, render_pilot_report, render_setup,
+                      render_status, render_uninstall, render_version,
+                      render_why_blocked, setup_with_profile, uninstall_agent)
+from .templates import PROFILES
+from .transfer import EXPORT_FORMATS, IMPORT_SOURCES, export_ledger, import_items
+from .completions import SHELLS, completion_script
+from . import maintenance
+from .db import SCHEMA_VERSION
 from . import __version__
 
 
@@ -147,15 +156,73 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", default=None, help="SQLite DB path")
     parser.add_argument("--json", action="store_true", dest="json_global",
                         help="JSON output (also accepted after subcommand)")
+    parser.add_argument("--version", "-V", action="version",
+                        version=f"agent-work-ledger {__version__}",
+                        help="print version and exit")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init")
+    p = sub.add_parser("version", help="print version (same as --version)")
+    p.add_argument("--json", action="store_true")
     p = sub.add_parser("setup", help="one-command safe-profile setup")
+    p.add_argument("--agent", default="claude",
+                   choices=["claude", "cline", "opencode"])
+    p.add_argument("--project", default=".")
+    p.add_argument("--profile", default="generic", choices=list(PROFILES),
+                   help="project template for .ledger.yaml")
+    p.add_argument("--force-profile", action="store_true",
+                   help="rewrite existing .ledger.yaml from the profile "
+                        "(with backup)")
+    p.add_argument("--dry-run", action="store_true",
+                   help="print the plan; write nothing, create no task")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("uninstall",
+                       help="remove only ledger hooks/MCP entries "
+                            "(database and .ledger.yaml are kept)")
     p.add_argument("--agent", default="claude",
                    choices=["claude", "cline", "opencode"])
     p.add_argument("--project", default=".")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("import",
+                       help="import decisions/rejected/next/tasks as "
+                            "proposed claims/events with provenance")
+    p.add_argument("--from", dest="source", required=True,
+                   choices=list(IMPORT_SOURCES))
+    p.add_argument("--path", default=None,
+                   help="file or directory to import from (default: cwd)")
+    p.add_argument("--task", default=None)
+    p.add_argument("--limit", type=int, default=50,
+                   help="git source: maximum commits to scan")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("export",
+                       help="export all data as redacted Markdown/JSON "
+                            "(no lock-in)")
+    p.add_argument("--format", default="markdown",
+                   choices=list(EXPORT_FORMATS))
+    p.add_argument("--output", default=None,
+                   help="write to this file instead of stdout")
+    p.add_argument("--task", default=None,
+                   help="export only this task (default: everything)")
+    p.add_argument("--force", action="store_true",
+                   help="overwrite --output if it exists")
+    p.add_argument("--json", action="store_true",
+                   help="JSON summary (with --output) or JSON wrapper")
+    p = sub.add_parser("completion",
+                       help="print a shell completion script")
+    p.add_argument("shell", choices=list(SHELLS))
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("backup", help="back up the ledger database")
+    p.add_argument("destination", nargs="?", default=None)
+    p.add_argument("--force", action="store_true"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("restore", help="restore the ledger database from a backup")
+    p.add_argument("backup"); p.add_argument("--force", action="store_true")
+    p.add_argument("--allow-newer-schema", action="store_true"); p.add_argument("--json", action="store_true")
+    p = sub.add_parser("integrity", help="database integrity report (read-only)")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("privacy", help="data age, retention preview, and secret audit")
+    p.add_argument("--days", type=int, default=90); p.add_argument("--json", action="store_true")
     p = sub.add_parser("pilot-report", help="7-day pilot metrics")
     p.add_argument("--task", default=None)
     p.add_argument("--days", type=int, default=7)
@@ -235,6 +302,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("verify-profiles"); p.add_argument("--json", action="store_true")
     p = sub.add_parser("doctor"); p.add_argument("--json", action="store_true")
     p.add_argument("--config", default=".ledger.yaml")
+    p.add_argument("--fix", action="store_true",
+                   help="apply safe fixes only: init DB, create "
+                        ".ledger.yaml and missing declared dirs; "
+                        "never deletes data or rewrites your config")
+    p.add_argument("--dry-run", action="store_true",
+                   help="with --fix: print planned fixes, change nothing")
+    p.add_argument("--profile", default="generic", choices=list(PROFILES),
+                   help="template used if --fix creates .ledger.yaml")
 
     p = sub.add_parser("writer")
     p.add_argument("action", choices=["start", "stop", "status", "serve"])
@@ -293,51 +368,155 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     want_json = getattr(args, "json_global", False) or getattr(args, "json", False)
-    try:
-        ledger = Ledger(args.db)
-    except (sqlite3.DatabaseError, OSError) as exc:
+    args.want_json = want_json
+    planned_db = Path(args.db) if args.db else default_db_path()
+    args.db_planned = planned_db
+    args.db_existed = str(planned_db) == ":memory:" or planned_db.exists()
+
+    def report_error(exc: Exception, prefix: str = "") -> None:
+        message = f"{prefix}{exc}"
+        hint = error_hint(message)
         if want_json:
-            print(json.dumps({"error": str(exc), "ok": False}))
+            payload = {"error": message, "ok": False}
+            if hint:
+                payload["hint"] = hint
+            print(json.dumps(payload))
         else:
-            print(f"error: cannot open ledger DB: {exc}", file=sys.stderr)
+            print(f"error: {message}", file=sys.stderr)
+            if hint:
+                print(f"hint: {hint}", file=sys.stderr)
+
+    # Commands that must not create a database as a side effect.
+    if args.command in ("version", "completion", "uninstall", "backup", "restore", "integrity", "privacy"):
+        try:
+            return _dispatch(args, None)
+        except (KeyError, ValueError) as exc:
+            report_error(exc)
+            return 1
+        except (sqlite3.DatabaseError, OSError) as exc:
+            report_error(exc)
+            return 2
+    dry_run = bool(getattr(args, "dry_run", False)) and args.command in (
+        "setup", "import", "doctor")
+    try:
+        if dry_run and not args.db_existed:
+            # True dry-run: an in-memory ledger, nothing on disk.
+            ledger = Ledger(":memory:")
+            ledger.path = planned_db
+        else:
+            ledger = Ledger(args.db)
+    except (sqlite3.DatabaseError, OSError) as exc:
+        report_error(exc, prefix="cannot open ledger DB: ")
         return 2
     try:
         return _dispatch(args, ledger)
     except (KeyError, ValueError) as exc:
-        if want_json:
-            print(json.dumps({"error": str(exc), "ok": False}))
-        else:
-            print(f"error: {exc}", file=sys.stderr)
+        report_error(exc)
         return 1
     except (sqlite3.DatabaseError, OSError) as exc:
-        if want_json:
-            print(json.dumps({"error": str(exc), "ok": False}))
-        else:
-            print(f"error: {exc}", file=sys.stderr)
+        report_error(exc)
         return 2
     finally:
         ledger.close()
 
 
-def _dispatch(args, ledger: Ledger) -> int:
+def _dispatch(args, ledger: Ledger | None) -> int:
     cmd = args.command
-    if cmd == "setup":
-        result = setup_project(ledger, args.agent, project=args.project,
-                               dry_run=args.dry_run)
-        result["doctor"] = _doctor(ledger, str(Path(args.project) / ".ledger.yaml"))
-        _print(result)
+    want_json = getattr(args, "want_json", False)
+    if cmd == "version":
+        info = {"name": "agent-work-ledger", "version": __version__,
+                "python": sys.version.split()[0],
+                "schema_version": SCHEMA_VERSION}
+        _print(info if want_json else render_version(info))
+    elif cmd == "completion":
+        script = completion_script(args.shell, build_parser())
+        if want_json:
+            _print({"shell": args.shell, "script": script})
+        else:
+            print(script, end="")
+    elif cmd == "uninstall":
+        result = uninstall_agent(args.agent, project=args.project,
+                                 dry_run=args.dry_run)
+        _print(result if want_json else render_uninstall(result))
+    elif cmd in ("backup", "restore", "integrity", "privacy"):
+        db_path = getattr(args, "db_planned", None) or default_db_path()
+        try:
+            if cmd == "backup":
+                result = maintenance.backup_db(db_path, args.destination, force=args.force)
+            elif cmd == "restore":
+                result = maintenance.restore_db(args.backup, db_path, force=args.force, allow_newer_schema=args.allow_newer_schema)
+            elif cmd == "integrity":
+                result = maintenance.integrity_report(db_path)
+            else:
+                result = {"privacy": maintenance.privacy_report(db_path, retention_days=args.days),
+                          "secret_audit": maintenance.secret_audit(db_path)}
+        except maintenance.MaintenanceError as exc:
+            if want_json:
+                _print(exc.to_dict())
+            else:
+                print(f"error: {exc}", file=sys.stderr)
+                if exc.guidance:
+                    print(f"hint: {exc.guidance}", file=sys.stderr)
+            return 2
+        if want_json:
+            _print(result)
+        elif cmd == "backup":
+            print(f"Backup written: {result['backup_path']} ({result['size_bytes']} bytes)")
+        elif cmd == "restore":
+            print(f"Restored from: {result['backup_path']}")
+            if result.get("safety_backup_path"):
+                print(f"Previous database kept at: {result['safety_backup_path']}")
+        elif cmd == "integrity":
+            print("Integrity: " + ("ok" if result.get("ok") else "problems found"))
+            for warning in result.get("warnings") or []:
+                print(f"- {warning}")
+            for step in result.get("guidance") or []:
+                print(f"hint: {step}")
+        else:
+            audit = result["secret_audit"]
+            print(f"Privacy report for {db_path}")
+            print(f"Secret-pattern findings: {audit.get('total_findings', 0)} (values never shown)")
+            print("Run with --json for age buckets and retention preview.")
+        return 0 if cmd != "integrity" or result.get("ok") else 1
+    elif cmd == "setup":
+        result = setup_with_profile(
+            ledger, args.agent, project=args.project, profile=args.profile,
+            dry_run=args.dry_run, force_profile=args.force_profile)
+        result["doctor"] = (
+            {"ok": None, "note": "dry-run; run `ledger doctor` after setup"}
+            if args.dry_run else
+            _doctor(ledger, str(Path(args.project) / ".ledger.yaml")))
+        _print(result if want_json else render_setup(result))
+    elif cmd == "import":
+        result = import_items(ledger, args.source, path=args.path,
+                              task_id=args.task, dry_run=args.dry_run,
+                              limit=args.limit)
+        _print(result if want_json else render_import(result))
+    elif cmd == "export":
+        text, summary = export_ledger(ledger, fmt=args.format,
+                                      output=args.output, task_id=args.task,
+                                      force=args.force)
+        if args.output:
+            _print(summary if want_json else render_export_summary(summary))
+        elif want_json and args.format != "json":
+            _print({**summary, "content": text})
+        else:
+            print(text, end="")
     elif cmd == "pilot-report":
         task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd())) \
             if args.task else None
-        _print(pilot_report(ledger, task_id=task_id, days=args.days))
+        result = pilot_report(ledger, task_id=task_id, days=args.days)
+        _print(result if want_json else render_pilot_report(result))
     elif cmd == "why-blocked":
         task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
-        _print(why_blocked(ledger, args.command_text, task_id=task_id,
-                           cwd=str(Path.cwd())))
+        result = why_blocked(ledger, args.command_text, task_id=task_id,
+                             cwd=str(Path.cwd()))
+        _print(result if want_json else render_why_blocked(result))
     elif cmd == "init":
         _print({"db_path": str(ledger.path), "status": "initialized"})
     elif cmd == "status":
-        _print(ledger.status(args.task))
+        result = ledger.status(args.task)
+        _print(result if want_json else render_status(result))
     elif cmd == "task-create":
         task_id = ledger.create_task(args.title, objective=args.objective,
                                      next_action=args.next_action,
@@ -364,6 +543,7 @@ def _dispatch(args, ledger: Ledger) -> int:
         claim = ledger.get_claim(args.claim_id)
         if not claim:
             print(f"error: unknown claim {args.claim_id}", file=sys.stderr)
+            print(f"hint: {error_hint('unknown claim')}", file=sys.stderr)
             return 1
         return _interactive_confirm(ledger, "claim", args.claim_id,
                                     claim["statement"])
@@ -373,6 +553,7 @@ def _dispatch(args, ledger: Ledger) -> int:
             (args.candidate_id,)).fetchone()
         if not row:
             print(f"error: unknown candidate {args.candidate_id}", file=sys.stderr)
+            print(f"hint: {error_hint('unknown candidate')}", file=sys.stderr)
             return 1
         return _interactive_confirm(ledger, "correction", args.candidate_id,
                                     row[0])
@@ -417,6 +598,7 @@ def _dispatch(args, ledger: Ledger) -> int:
         config_path = Path(args.config)
         if not config_path.exists():
             print(f"error: config not found: {config_path}", file=sys.stderr)
+            print(f"hint: {error_hint('config not found')}", file=sys.stderr)
             return 1
         config = parse_ledger_yaml(config_path.read_text(encoding="utf-8"))
         task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
@@ -458,7 +640,17 @@ def _dispatch(args, ledger: Ledger) -> int:
         _print(result)
         return 0 if result["ok"] else 1
     elif cmd == "doctor":
-        _print(_doctor(ledger, args.config))
+        fixes = None
+        if args.fix:
+            fixes = doctor_fix(ledger, args.config, profile=args.profile,
+                               dry_run=args.dry_run,
+                               db_existed=getattr(args, "db_existed", True),
+                               db_path=getattr(args, "db_planned", None))
+        result = _doctor(ledger, args.config)
+        if fixes is not None:
+            result["fixes"] = fixes
+            result["fix_dry_run"] = bool(args.dry_run)
+        _print(result if want_json else render_doctor(result))
     elif cmd == "writer":
         from .writer import WriterServer, start_writer, stop_writer, writer_status
         endpoint = args.endpoint or args.socket

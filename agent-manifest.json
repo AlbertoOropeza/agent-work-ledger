@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "name": "agent-work-ledger",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deterministic local work ledger for AI coding agents: capture, claims, resume packs, interceptive experiment guard. SQLite + FTS5, Python standard library only.",
   "license": "MIT",
   "python_requires": ">=3.11",
@@ -1508,6 +1508,177 @@
     },
     {
       "name": "why-blocked"
+    },
+    {
+      "name": "version",
+      "usage": "ledger version [--json]",
+      "description": "Print version, Python, and schema version.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "uninstall",
+      "usage": "ledger uninstall --agent claude|cline|opencode [--project DIR] [--dry-run] [--json]",
+      "description": "Remove only ledger hooks/MCP entries; database and .ledger.yaml are kept.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "import",
+      "usage": "ledger import --from json|memory-bank|markdown|git [--path PATH] [--task TASK] [--dry-run] [--json]",
+      "description": "Import decisions/rejected/next/tasks as proposed claims/events with provenance; deduped.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "export",
+      "usage": "ledger export [--format markdown|json] [--output FILE] [--task TASK] [--force] [--json]",
+      "description": "Export redacted data with no lock-in.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "completion",
+      "usage": "ledger completion bash|zsh|powershell",
+      "description": "Print a shell completion script generated from the live parser.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "backup",
+      "usage": "ledger backup [DEST] [--force] [--json]",
+      "description": "WAL-safe database backup with integrity check.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "restore",
+      "usage": "ledger restore BACKUP [--force] [--allow-newer-schema] [--json]",
+      "description": "Restore database; forced restore keeps a safety backup.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": false,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "integrity",
+      "usage": "ledger integrity [--json]",
+      "description": "Read-only database integrity, FTS, schema, and repair-guidance report.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
+    },
+    {
+      "name": "privacy",
+      "usage": "ledger privacy [--days N] [--json]",
+      "description": "Data age buckets, retention preview, and secret-pattern audit counts only.",
+      "positional_arguments": [],
+      "options": [],
+      "json_flag": true,
+      "json_output": {
+        "type": "object"
+      },
+      "exit_codes": {
+        "0": "success",
+        "1": "known user error",
+        "2": "database/OS/TTY/usage error"
+      },
+      "tty_required": false,
+      "agent_allowed": true,
+      "notes": "Human-readable by default where applicable; --json for agents."
     }
   ],
   "guard": {
