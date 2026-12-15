@@ -5,8 +5,10 @@ explicit ``platform_name`` so Linux CI can exercise the Windows branches.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shlex
+import tempfile
 import sys
 from pathlib import Path
 
@@ -45,6 +47,30 @@ def writer_transport(platform_name: str | None = None,
     return "tcp" if is_windows(platform_name) else "unix"
 
 
+# sockaddr_un.sun_path is 104 bytes on macOS, 108 on Linux (incl. NUL).
+UNIX_SOCKET_PATH_LIMIT = 100
+
+
+def short_unix_socket_path(endpoint: str | Path) -> Path:
+    """Deterministic short AF_UNIX path for an over-long endpoint.
+
+    macOS temp/project paths under /var/folders/... routinely exceed the
+    sun_path limit beside the DB. The hash keeps distinct DBs distinct;
+    every resolver (server, client, status, stop) maps the same long
+    endpoint to the same short socket, and the socket file itself is
+    chmod 0600 by the server.
+    """
+    digest = hashlib.sha256(str(endpoint).encode()).hexdigest()[:16]
+    return Path(tempfile.gettempdir()) / f"awl-{digest}.sock"
+
+
+def unix_socket_path(endpoint: str | Path) -> Path:
+    path = Path(endpoint)
+    if len(str(path).encode()) > UNIX_SOCKET_PATH_LIMIT:
+        return short_unix_socket_path(path)
+    return path
+
+
 def default_writer_endpoint(db_path: str | Path,
                             platform_name: str | None = None,
                             requested: str | None = None,
@@ -52,7 +78,7 @@ def default_writer_endpoint(db_path: str | Path,
     parent = Path(db_path).parent
     if writer_transport(platform_name, requested, environ) == "tcp":
         return parent / "writer.endpoint.json"
-    return parent / "writer.sock"
+    return unix_socket_path(parent / "writer.sock")
 
 
 def venv_python(venv_dir: str | Path = ".venv",
@@ -144,7 +170,9 @@ def split_command(command: str,
         parts = shlex.split(command, posix=False)
         cleaned = []
         for part in parts:
-            if len(part) >= 2 and part[0] == part[-1] == '"':
+            if len(part) >= 2 and part[0] == part[-1] and part[0] in ("'", '"'):
+                # PowerShell single-quoted strings reach us verbatim;
+                # cmd.exe double-quoted strings likewise. Strip one layer.
                 part = part[1:-1]
             cleaned.append(part)
         return cleaned

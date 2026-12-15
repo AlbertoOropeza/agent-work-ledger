@@ -18,8 +18,8 @@ from agent_work_ledger.normalization import normalize_command
 from agent_work_ledger.platform_support import (
     command_for_real, default_shim_dir, default_writer_endpoint,
     executable_candidates, is_windows, path_hint, paths_equal,
-    shim_filename, split_command, venv_python, venv_script,
-    writer_transport)
+    shim_filename, split_command, unix_socket_path, venv_python,
+    venv_script, writer_transport)
 from agent_work_ledger.shims import (install_shims, shim_status,
                                      uninstall_shims, windows_shim_content)
 from agent_work_ledger.writer import (WriterClient, start_writer,
@@ -227,6 +227,54 @@ class TestConsolidatorEnableFlow(unittest.TestCase):
         checks = {c["name"]: c for c in json.loads(proc.stdout)["checks"]}
         self.assertIn("platform", checks)
         self.assertTrue(checks["platform"]["ok"])
+
+
+
+class TestLongUnixSocketPath(unittest.TestCase):
+    """macOS /var/folders/... paths exceed AF_UNIX sun_path (real CI)."""
+
+    def test_long_endpoint_maps_to_short_deterministic(self):
+        long = Path("/var/folders/ab/cdefghijklmnopqrstuvwxyz0123456789/T/"
+                    "tmp12345678/batch-planner/.agent-work-ledger/writer.sock")
+        self.assertGreater(len(str(long).encode()), 100)
+        short = unix_socket_path(long)
+        self.assertLessEqual(len(str(short).encode()), 100)
+        self.assertEqual(short, unix_socket_path(long))
+        other = unix_socket_path(long.with_name("other.sock"))
+        self.assertNotEqual(short, other)
+        db = long.parent / "ledger.db"
+        self.assertEqual(default_writer_endpoint(db, "darwin"), short)
+
+    @unittest.skipIf(os.name == "nt", "POSIX socket")
+    def test_writer_lifecycle_with_long_db_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            deep = Path(tmp) / ("d" * 60) / ("e" * 60) / ".agent-work-ledger"
+            deep.mkdir(parents=True)
+            db = deep / "ledger.db"
+            Ledger(db).close()
+            status = start_writer(db)
+            try:
+                self.assertTrue(status["running"], status)
+                self.assertLessEqual(
+                    len(status["endpoint"].encode()), 100)
+                self.assertTrue(writer_status(db)["running"])
+                client = WriterClient(status["endpoint"])
+                self.assertTrue(client.call("ping")["ok"])
+                # Client given the long logical path maps to same socket.
+                long_client = WriterClient(deep / "writer.sock")
+                self.assertTrue(long_client.call("ping")["ok"])
+            finally:
+                stop_writer(db)
+            self.assertFalse(writer_status(db)["running"])
+            self.assertFalse(Path(status["endpoint"]).exists())
+
+    def test_start_writer_failure_returns_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = Path(tmp) / "blocker"
+            blocker.write_text("file, not a directory")
+            result = start_writer(blocker / "ledger.db")
+            self.assertFalse(result["running"])
+            self.assertIn("error", result)
 
 
 if __name__ == "__main__":

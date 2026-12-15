@@ -42,19 +42,19 @@ implemented at most, no external surface has confirmed it.
 
 | Area | Grade | Evidence | Gap |
 |---|---|---|---|
-| Core capture / resume / guard / claims | Validated (local) | Unit + e2e suite green locally (177 tests incl. 12 wiring regressions, verify + e2e green 2026-12-15), simulated multi-day scenarios, dogfood + stability reports; claim transition/evidence/sync-config/metrics wired end-to-end in tests | No real multi-day pilot yet |
+| Core capture / resume / guard / claims | Validated (local) | Unit + e2e suite green locally (185 tests incl. wiring/CI regressions, verify + e2e green 2026-12-15), simulated multi-day scenarios, dogfood + stability reports; claim transition/evidence/sync-config/metrics wired end-to-end in tests | No real multi-day pilot yet |
 | Secret redaction, kill switch, fail-open guard | Validated (local) | Hardening tests; degraded-coverage events recorded | Adversarial review welcome |
 | Confirmation / override TTY gates | Validated (local) | Non-TTY, piped, and env-token paths fail closed in tests | Not a same-OS-user security boundary (by design, documented) |
 | OpenCode MCP | Validated | Real client connected (opencode 1.19.6, `mcp list` OK) | OpenCode plugin hooks/resume injection still best-effort; V2 plugin API not ported |
 | Claude Code config / MCP | Partially validated | Real CLI 2.1.347 doctor OK | MCP pending user approval; live hook session needs auth — hooks firing in a real session unobserved |
 | Cline adapter | Simulated | Payload fixtures from public docs; defensive, fail-open | Real Cline run unvalidated; field names may drift |
-| PowerShell scripts | Simulated | pwsh 7.4.6 on Linux: parse + run | Real Windows unvalidated: PATHEXT, `.cmd` quoting, Windows TTY, execution policy |
-| Writer daemon / PATH shims / poller | Simulated + local | Local tests, fail-open import paths, priority lanes | Experimental; real-Windows and real-tool behavior unproven |
+| PowerShell scripts | Observed (CI, partial) | pwsh 7.4.6 on Linux parse + run; first windows-latest CI run executed verify/e2e scripts on real Windows | That run failed in tests (see CI row); green Windows run still pending. PATHEXT/TTY/execution policy on a user machine unproven |
+| Writer daemon / PATH shims / poller | Simulated + local + CI-observed failures | Local tests, fail-open import paths, priority lanes; first CI run exposed Windows shim streaming, macOS AF_UNIX path-length, and writer start race failures — root-cause fixes landed locally with regressions | Experimental; fixes not yet observed green in CI; real-tool behavior unproven |
 | Databricks shapes | Emulator-validated | MiniLake 1.9.3 + Databricks CLI/SDK submit/run/get/cancel shapes | Real Databricks unvalidated; emulator ≠ cloud |
 | BigQuery shapes | Emulator-validated | goccy/bigquery-emulator v0.6.1 query/jobs insert/get/cancel | Real BigQuery unvalidated |
 | ADF | Simulated | cloudemu factory create/read only; pipeline-run sub-resources unavailable | ADF pipeline-run lifecycle unvalidated anywhere |
 | Azure Storage | Emulator smoke | Azurite blob smoke green | Not a ledger surface; context only |
-| CI | Unvalidated | Workflow file exists locally (Linux/macOS/Windows × Python 3.11–3.13) | Not observed green: the pushing integration lacked workflow-file permission; owner must add it via GitHub UI / scoped token |
+| CI | Observed red, fixes pending rerun | [First run](https://github.com/AlbertoOropeza/agent-work-ledger/actions/runs/49571272742) (2026-12-15, owner-added workflow, Linux/macOS/Windows × Python 3.11–3.13): Windows verify failed (spawn pickling, shim stdin/streaming, JSON normalizer quoting), macOS verify failed (pickling, writer AF_UNIX path length), Ubuntu 3.12 e2e flaked (writer start empty output). Root-cause fixes + regressions landed locally (185 tests) | Not observed green yet; next push must rerun all matrix jobs |
 | Packaging / distribution | Wired (local) | `pyproject.toml` metadata, changelog, templates, release checklist; version 0.2.0 unified across manifest/`__init__`/pyproject | No published release, no PyPI package |
 | Lifecycle tooling (setup profiles, uninstall, doctor --fix, import/export, completion, backup/restore, integrity, privacy) | Validated (local) | 15 product tests + 34 maintenance tests; fresh-copy bootstrap/setup/doctor/integrity/backup/export drill green | Real Windows and live-client lifecycle still unproven |
 
@@ -73,7 +73,7 @@ matrix), [windows-testing.md](windows-testing.md),
    compaction resume) — needs an authenticated session.
 3. **Real Windows first run** — bootstrap, setup, doctor, one blocked
    duplicate, kill switch; PATHEXT/`.cmd`/TTY/execution-policy realities.
-4. **Green CI observed** on the pushed workflow, all three OSes.
+4. **Green CI observed** on the pushed workflow, all three OSes (first run observed red; fixes pending rerun).
 5. **Real Cline run** (and OpenCode plugin hooks) to retire simulated
    payloads.
 6. **Lifecycle drills** — uninstall leaves a clean tree, backup → restore
@@ -111,7 +111,7 @@ All of the following, with evidence linked from this file:
 - [ ] Pilot passes most criteria above, on a personal project, safe profile
 - [ ] Live Claude Code hook session observed end-to-end
 - [ ] Real Windows smoke checklist passed on physical/VM Windows
-- [ ] CI green on Linux/macOS/Windows × supported Pythons, badge earned
+- [ ] CI green on Linux/macOS/Windows × supported Pythons, badge earned (first run red, fixes landed, rerun pending)
 - [ ] Cline validated against a real run, or explicitly de-scoped
 - [x] Uninstall + backup/restore/integrity drills pass from a clean copy (local Linux)
 - [ ] One tagged release cut via [release-checklist.md](release-checklist.md),

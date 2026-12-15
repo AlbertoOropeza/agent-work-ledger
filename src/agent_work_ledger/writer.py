@@ -25,7 +25,8 @@ from pathlib import Path
 
 from .core import Ledger
 from .platform_support import (default_writer_endpoint, detached_popen_kwargs,
-                               is_windows, platform_label, writer_transport)
+                               is_windows, platform_label, unix_socket_path,
+                               writer_transport)
 
 PRIORITIES = {"guard": 0, "normal": 1, "poller": 2}
 _ALLOWED_OPS = {"ping", "status", "add_event", "check_experiment",
@@ -51,7 +52,7 @@ def _resolve_endpoint(db_path, socket_path=None, transport=None,
             return "tcp", path
         if chosen == "tcp" and path.suffix == ".sock":
             return "tcp", path.with_name("writer.endpoint.json")
-        return chosen, path
+        return chosen, unix_socket_path(path) if chosen == "unix" else path
     return chosen, default_writer_endpoint(db_path, platform_name, transport)
 
 
@@ -61,6 +62,19 @@ def _execute(ledger: Ledger, op: str, args: dict):
     if op not in _ALLOWED_OPS:
         raise ValueError(f"op not allowed: {op}")
     return getattr(ledger, op)(**args)
+
+
+def _probe_endpoint(endpoint: Path, transport: str) -> str:
+    """running | busy | stale. A connectable socket whose ping times out
+    is a live, loaded writer — never unlink it as stale (that was the
+    start/status race behind empty e2e output)."""
+    try:
+        WriterClient(endpoint, timeout=2.0, transport=transport).call("ping")
+        return "running"
+    except (TimeoutError, socket.timeout):
+        return "busy"
+    except (OSError, ConnectionError, RuntimeError, ValueError, KeyError):
+        return "stale"
 
 
 class WriterServer:
@@ -97,16 +111,13 @@ class WriterServer:
         ledger.close()
 
     def _check_not_running(self):
-        if self.socket_path.exists():
-            try:
-                WriterClient(self.socket_path, timeout=0.3,
-                             transport=self.transport).call("ping")
-                raise RuntimeError(
-                    f"writer already running on {self.socket_path}")
-            except (OSError, ConnectionError, RuntimeError) as exc:
-                if "already running" in str(exc):
-                    raise
-                self.socket_path.unlink(missing_ok=True)  # stale
+        if not self.socket_path.exists():
+            return
+        state = _probe_endpoint(self.socket_path, self.transport)
+        if state in ("running", "busy"):
+            raise RuntimeError(
+                f"writer already running on {self.socket_path}")
+        self.socket_path.unlink(missing_ok=True)  # genuinely stale
 
     def serve_forever(self):
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
@@ -196,6 +207,8 @@ class WriterClient:
             if transport == "tcp" and path.suffix == ".sock":
                 path = path.with_name("writer.endpoint.json")
         self.transport = transport
+        if transport == "unix":
+            path = unix_socket_path(path)
         self.socket_path = str(path)
         self.endpoint_path = path
         self.timeout = timeout
@@ -236,7 +249,9 @@ class WriterClient:
                 if not chunk:
                     break
                 data += chunk
-        response = json.loads(data or b"{}")
+        if not data.strip():
+            raise RuntimeError("writer closed connection without a response")
+        response = json.loads(data)
         if not response.get("ok"):
             raise RuntimeError(response.get("error", "writer error"))
         return response.get("result")
@@ -250,46 +265,95 @@ def writer_status(db_path, socket_path=None, transport=None,
             "socket": str(endpoint), "endpoint": str(endpoint)}
     if not endpoint.exists():
         return {"running": False, **base}
-    try:
-        result = WriterClient(endpoint, timeout=1.0,
-                              transport=chosen).call("ping")
+    state = _probe_endpoint(endpoint, chosen)
+    if state == "running":
+        try:
+            result = WriterClient(endpoint, timeout=2.0,
+                                  transport=chosen).call("ping")
+        except Exception:
+            result = {}
         return {"running": True, **base, **(result or {})}
-    except (OSError, ConnectionError, RuntimeError, ValueError,
-            KeyError) as exc:
-        return {"running": False, **base, "stale": True, "error": str(exc)}
+    if state == "busy":
+        return {"running": True, "busy": True, **base}
+    return {"running": False, **base, "stale": True,
+            "error": "endpoint present but not answering"}
+
+
+def _writer_log_path(db_path) -> Path:
+    return Path(db_path).parent / "writer.log"
+
+
+def _log_tail(path: Path, limit: int = 2000) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[-limit:]
+    except OSError:
+        return ""
 
 
 def start_writer(db_path, socket_path=None, transport=None,
                  platform_name=None) -> dict:
-    status = writer_status(db_path, socket_path, transport, platform_name)
-    if status["running"]:
-        return {**status, "started": False}
+    """Start the writer, retrying once on a stale-endpoint race.
+
+    Always returns a dict (never raises for spawn/bind failures): callers
+    print it as JSON, so a failure must carry diagnostics, not empty
+    stdout. Child stderr goes to writer.log beside the DB.
+    """
     chosen, endpoint = _resolve_endpoint(db_path, socket_path, transport,
                                          platform_name)
-    endpoint.parent.mkdir(parents=True, exist_ok=True)
-    if endpoint.exists():
-        endpoint.unlink()  # stale
-    env = dict(os.environ)
-    package_parent = str(Path(__file__).resolve().parent.parent)
-    env["PYTHONPATH"] = package_parent + (
-        os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "agent_work_ledger", "--db", str(db_path),
-         "writer", "serve", "--socket", str(endpoint),
-         "--transport", chosen],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        env=env, **detached_popen_kwargs(platform_name))
-    for _ in range(50):
-        time.sleep(0.1)
+    base = {"transport": chosen, "socket": str(endpoint),
+            "endpoint": str(endpoint)}
+    last_error = "writer failed to start"
+    for attempt in range(2):
         status = writer_status(db_path, endpoint, chosen, platform_name)
         if status["running"]:
-            return {**status, "started": True, "pid": proc.pid}
-        if proc.poll() is not None:
-            break
-    return {"running": False, "transport": chosen, "socket": str(endpoint),
-            "endpoint": str(endpoint), "started": False,
-            "error": "writer failed to start; direct SQLite fallback applies"}
-
+            return {**status, "started": False}
+        try:
+            endpoint.parent.mkdir(parents=True, exist_ok=True)
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+            if endpoint.exists():
+                endpoint.unlink()  # probe said stale, not busy
+        except OSError as exc:
+            return {"running": False, **base, "started": False,
+                    "error": f"cannot prepare writer endpoint: {exc}"}
+        env = dict(os.environ)
+        package_parent = str(Path(__file__).resolve().parent.parent)
+        env["PYTHONPATH"] = package_parent + (
+            os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        log_path = _writer_log_path(db_path)
+        try:
+            log = open(log_path, "ab")
+        except OSError:
+            log = subprocess.DEVNULL
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "agent_work_ledger", "--db",
+                 str(db_path), "writer", "serve", "--socket", str(endpoint),
+                 "--transport", chosen],
+                stdout=subprocess.DEVNULL, stderr=log,
+                env=env, **detached_popen_kwargs(platform_name))
+        except OSError as exc:
+            return {"running": False, **base, "started": False,
+                    "error": f"cannot spawn writer: {exc}",
+                    "log": str(log_path)}
+        finally:
+            if log is not subprocess.DEVNULL:
+                log.close()
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            status = writer_status(db_path, endpoint, chosen, platform_name)
+            if status["running"]:
+                return {**status, "started": True, "pid": proc.pid}
+            if proc.poll() is not None:
+                last_error = (f"writer exited with code {proc.returncode} "
+                              f"on attempt {attempt + 1}")
+                break
+            time.sleep(0.1)
+        else:
+            last_error = "writer did not answer ping within 10s"
+    return {"running": False, **base, "started": False,
+            "error": last_error + "; direct SQLite fallback applies",
+            "log": str(_writer_log_path(db_path)),
+            "log_tail": _log_tail(_writer_log_path(db_path))}
 
 def stop_writer(db_path, socket_path=None, transport=None,
                 platform_name=None) -> dict:

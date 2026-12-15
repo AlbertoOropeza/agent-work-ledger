@@ -200,5 +200,52 @@ class TestNormalizerEquivalence(unittest.TestCase):
         self.assertEqual(a.identity_hash, b.identity_hash)
 
 
+
+class TestNormalizerWindowsQuoting(unittest.TestCase):
+    """Simulated Windows parsing: single-quoted JSON must canonicalize
+    exactly like POSIX shell quoting (real CI failure)."""
+
+    def test_json_key_reorder_windows(self):
+        a = normalize_command(
+            "databricks jobs submit --json '{\"name\":\"orders\",\"tasks\":[]}'",
+            platform_name="win32")
+        b = normalize_command(
+            "databricks jobs submit --json '{\"tasks\":[],\"name\":\"orders\"}'",
+            platform_name="win32")
+        self.assertEqual(a.identity_hash, b.identity_hash)
+        self.assertEqual(a.canonical_argv, b.canonical_argv)
+
+    def test_json_equals_nested_windows(self):
+        a = normalize_command(
+            "az datafactory pipeline create-run --parameters '{\"a\":{\"y\":1,\"x\":2}}'",
+            platform_name="win32")
+        b = normalize_command(
+            "az datafactory pipeline create-run --parameters='{\"a\":{\"x\":2,\"y\":1}}'",
+            platform_name="win32")
+        self.assertEqual(a.identity_hash, b.identity_hash)
+
+    def test_windows_and_posix_identity_match(self):
+        cmd = "databricks jobs submit --json '{\"name\":\"orders\"}'"
+        self.assertEqual(
+            normalize_command(cmd, platform_name="win32").identity_hash,
+            normalize_command(cmd, platform_name="linux").identity_hash)
+
+    def test_windows_path_case_and_separators(self):
+        a = normalize_command(r"pytest -q C:\\Proj\\Tests\\Test_X.py",
+                              cwd=r"C:\\Proj", platform_name="win32")
+        b = normalize_command("pytest -q c:/proj/tests/test_x.py",
+                              cwd=r"C:\\Proj", platform_name="win32")
+        self.assertEqual(a.identity_hash, b.identity_hash)
+
+    def test_windows_different_json_differs(self):
+        a = normalize_command(
+            "databricks jobs submit --json '{\"name\":\"orders\"}'",
+            platform_name="win32")
+        b = normalize_command(
+            "databricks jobs submit --json '{\"name\":\"billing\"}'",
+            platform_name="win32")
+        self.assertNotEqual(a.identity_hash, b.identity_hash)
+
+
 if __name__ == "__main__":
     unittest.main()

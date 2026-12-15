@@ -28,6 +28,26 @@ from agent_work_ledger.shims import install_shims, shim_status, uninstall_shims
 from agent_work_ledger.writer import WriterClient, start_writer, stop_writer, writer_status
 
 
+def _override_worker(q, db, task_id, cwd, token):
+    """Top-level so spawn (Windows/macOS) can pickle it."""
+    led = Ledger(db)
+    try:
+        q.put(led.check_experiment(
+            "pytest -q test_a.py", task_id=task_id, cwd=cwd,
+            override_token=token)["decision"])
+    finally:
+        led.close()
+
+
+def _pending_worker(q, db):
+    """Top-level so spawn (Windows/macOS) can pickle it."""
+    led = Ledger(db)
+    try:
+        q.put(bool(led.claim_pending("hash123", "w")))
+    finally:
+        led.close()
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -171,24 +191,16 @@ class TestConcurrency(Base):
         self.ledger.create_pending("exp_x", "hash123", task_id=self.task)
         self.ledger.close()
 
-        def override_worker(q):
-            led = Ledger(db)
-            q.put(led.check_experiment(
-                "pytest -q test_a.py", task_id=self.task, cwd=self.tmp,
-                override_token=token)["decision"])
-            led.close()
-
-        def pending_worker(q):
-            led = Ledger(db)
-            q.put(bool(led.claim_pending("hash123", "w")))
-            led.close()
-
-        for fn, winner in ((override_worker, "allow"), (pending_worker, True)):
+        cases = ((_override_worker, (db, self.task, self.tmp, token), "allow"),
+                 (_pending_worker, (db,), True))
+        for fn, extra, winner in cases:
             q = mp.Queue()
-            procs = [mp.Process(target=fn, args=(q,)) for _ in range(8)]
+            procs = [mp.Process(target=fn, args=(q, *extra))
+                     for _ in range(8)]
             [p.start() for p in procs]
             [p.join(30) for p in procs]
-            results = [q.get() for _ in range(8)]
+            self.assertEqual([p.exitcode for p in procs], [0] * 8)
+            results = [q.get(timeout=5) for _ in range(8)]
             self.assertEqual(results.count(winner), 1, results)
         self.ledger = Ledger(db)
 

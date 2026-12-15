@@ -6,6 +6,7 @@ string alone. Unknown identity means unknown: it never implies new or old.
 from __future__ import annotations
 
 import hashlib
+import ntpath
 import json
 import os
 import re
@@ -109,7 +110,8 @@ def _split_compound(command: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _canonical_path(token: str, cwd: str) -> tuple[str, bool]:
+def _canonical_path(token: str, cwd: str,
+                    platform_name: str | None = None) -> tuple[str, bool]:
     """Return (canonical, exists). Only path-looking tokens are rewritten."""
     if token.startswith("-") or "://" in token or "=" in token.split("/")[0]:
         return token, True
@@ -125,6 +127,14 @@ def _canonical_path(token: str, cwd: str) -> tuple[str, bool]:
     if "::" in token:
         base, _, sel = token.partition("::")
         selector = "::" + sel
+    from .platform_support import is_windows
+    if is_windows(platform_name):
+        # Windows paths are case-insensitive and accept both separators;
+        # canonicalize so C:\\Proj\\Test.py == c:/proj/test.py.
+        joined = base if ntpath.isabs(base) else ntpath.join(cwd, base)
+        path = ntpath.normpath(joined).replace("\\", "/").casefold()
+        exists = os.path.exists(joined) if os.name == "nt" else True
+        return prefix + path + selector, exists
     path = base if os.path.isabs(base) else os.path.join(cwd, base)
     path = os.path.normpath(path)
     exists = os.path.exists(path)
@@ -143,10 +153,16 @@ def _canonical_json_token(token: str) -> str:
     payloads stay distinct.
     """
     prefix, value = "", token
-    if "=" in token and not token.startswith(("{", "[")):
+    if "=" in token and not token.startswith(("{", "[", "'", '"')):
         head, _, tail = token.partition("=")
+        # Windows/PowerShell quoting can leave the JSON wrapped in single
+        # quotes (--parameters='{...}'); cmd.exe does not strip them.
+        if tail[:1] in ("'", '"') and tail[-1:] == tail[:1]:
+            tail = tail[1:-1]
         if tail.startswith(("{", "[")):
             prefix, value = head + "=", tail
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1]
     if value.startswith(("{", "[")):
         try:
             parsed = json.loads(value)
@@ -158,7 +174,8 @@ def _canonical_json_token(token: str) -> str:
     return token
 
 
-def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, str | None]:
+def _canonicalize_segment(tokens: list[str], cwd: str,
+                          platform_name: str | None = None) -> tuple[list[str], str, str | None]:
     """Return (canonical argv, confidence, tool)."""
     if not tokens:
         return [], "unknown", None
@@ -176,7 +193,7 @@ def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, 
     canonical_rest: list[str] = []
     for tok in rest:
         tok = _canonical_json_token(tok)
-        canon, exists = _canonical_path(tok, cwd)
+        canon, exists = _canonical_path(tok, cwd, platform_name)
         if not exists:
             confidence = "probable"
         canonical_rest.append(canon)
@@ -282,7 +299,8 @@ def normalize_command(command: str, cwd: str | None = None,
             effective_cwd = os.path.normpath(
                 target if os.path.isabs(target) else os.path.join(effective_cwd, target))
             continue
-        canon, conf, seg_tool = _canonicalize_segment(tokens, effective_cwd)
+        canon, conf, seg_tool = _canonicalize_segment(
+            tokens, effective_cwd, platform_name)
         segments.append(canon)
         confidences.append(conf)
         tool = tool or seg_tool

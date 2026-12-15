@@ -23,6 +23,17 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 
 
+def parse_json(case, proc, label):
+    case.assertTrue(
+        proc.stdout.strip(),
+        f"{label}: empty stdout rc={proc.returncode} stderr={proc.stderr!r}")
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        case.fail(f"{label}: invalid JSON rc={proc.returncode} "
+                  f"stdout={proc.stdout!r} stderr={proc.stderr!r}")
+
+
 def run_cli(args, cwd, env, input_text=None):
     return subprocess.run(
         [sys.executable, "-m", "agent_work_ledger"] + args,
@@ -222,11 +233,14 @@ class TestEndToEnd(unittest.TestCase):
         r = run_cli(["search", "watermark", "--json"], proj, env)
         self.assertTrue(json.loads(r.stdout))
         r = run_cli(["writer", "start", "--json"], proj, env)
-        self.assertTrue(json.loads(r.stdout)["running"], r.stdout)
-        r = run_cli(["writer", "status", "--json"], proj, env)
-        self.assertTrue(json.loads(r.stdout)["running"])
-        r = run_cli(["writer", "stop", "--json"], proj, env)
-        self.assertTrue(json.loads(r.stdout)["stopped"])
+        started = parse_json(self, r, "writer start")
+        self.assertTrue(started["running"], started)
+        try:
+            r = run_cli(["writer", "status", "--json"], proj, env)
+            self.assertTrue(parse_json(self, r, "writer status")["running"])
+        finally:
+            r = run_cli(["writer", "stop", "--json"], proj, env)
+            self.assertTrue(parse_json(self, r, "writer stop")["stopped"])
         run_cli(["kill-switch", "on"], proj, env)
         out = hook({"hook_event_name": "SessionStart", "session_id": "s3"})
         self.assertEqual(out, {})

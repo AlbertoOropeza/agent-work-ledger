@@ -63,7 +63,7 @@ def windows_shim_content(tool: str, real_path: str,
             f'--tool "{tool}" --real "{real_path}" -- %*\r\n'
             "exit /b %ERRORLEVEL%\r\n"
             ":ledger_real\r\n"
-            f'"{real_path}" %*\r\n'
+            f'call "{real_path}" %*\r\n'
             "exit /b %ERRORLEVEL%\r\n")
 
 

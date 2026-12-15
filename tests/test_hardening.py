@@ -179,6 +179,23 @@ class TestSearchRetention(HardeningCase):
 
 
 class TestShims(HardeningCase):
+    def fake_tool(self, name, body):
+        """A real executable for this OS: POSIX shebang script, or a
+        Windows .cmd launcher (extensionless shebang files cannot be
+        CreateProcess'd on Windows, which is what CI exposed)."""
+        if os.name == "nt":
+            script = self.root / f"{name}.py"
+            script.write_text(body)
+            real = self.root / f"{name}.cmd"
+            real.write_text(
+                f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n'
+                "exit /b %ERRORLEVEL%\r\n")
+            return real
+        real = self.root / name
+        real.write_text(f"#!{sys.executable}\n" + body)
+        real.chmod(0o755)
+        return real
+
     def test_shim_import_fail_open_content(self):
         posix = posix_shim_content("pytest", "/real/pytest", "/no/python")
         self.assertIn("except Exception", posix)
@@ -188,13 +205,11 @@ class TestShims(HardeningCase):
         self.assertIn(":ledger_real", win)
 
     def test_shim_streaming_large_output_and_session_env(self):
-        real = self.root / "faketool"
-        real.write_text(
-            f"#!{sys.executable}\n"
+        real = self.fake_tool(
+            "faketool",
             "import sys\n"
             "sys.stdout.write('x'*2000000)\n"
             "print('done', flush=True)\n")
-        real.chmod(0o755)
         proc = subprocess.run(
             [sys.executable, "-c",
              "import sys; sys.path.insert(0, 'src');"
@@ -207,17 +222,15 @@ class TestShims(HardeningCase):
                  "LEDGER_SESSION_ID": "sess-1",
                  "LEDGER_ROOT_SESSION_ID": "root-1",
                  "LEDGER_TASK_ID": self.task})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("done", proc.stdout)
-        rc = proc.returncode
-        self.assertEqual(rc, 0)
         exp = self.ledger.list_experiments(task_id=self.task)[0]
         self.assertEqual(exp["session_id"], "sess-1")
         self.assertEqual(exp["root_session_id"], "root-1")
 
     def test_shim_stdin_passthrough(self):
-        real = self.root / "echotool"
-        real.write_text(f"#!{sys.executable}\nimport sys; print(sys.stdin.read())\n")
-        real.chmod(0o755)
+        real = self.fake_tool(
+            "echotool", "import sys; print(sys.stdin.read())\n")
         proc = subprocess.run(
             [sys.executable, "-c",
              "import sys; sys.path.insert(0, 'src');"
@@ -228,6 +241,7 @@ class TestShims(HardeningCase):
             env={**os.environ,
                  "AGENT_WORK_LEDGER_DB": str(self.root / "ledger.db"),
                  "LEDGER_TASK_ID": self.task})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("hello-stdin", proc.stdout)
 
 
