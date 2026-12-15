@@ -162,9 +162,38 @@ zero-spend Windows emulator on this Linux VM.
 ## Current evidence level
 
 Windows branches are unit-simulated on Linux (transport selection,
-`.cmd` shim generation, PATHEXT, case-insensitive paths, PowerShell
-script syntax by inspection). Wine crashed in the agent VM. No real
-Windows run yet.
+`.cmd` shim generation, PATHEXT, case-insensitive paths). Wine crashed
+in the agent VM. No real Windows run yet.
+
+## PowerShell-only testing (pwsh on Linux/macOS)
+
+We do not need to emulate Windows to test the PowerShell scripts
+themselves. PowerShell 7 (`pwsh`) runs on Linux/macOS, and the
+`.ps1` scripts are cross-platform: on Windows they use
+`.venv\Scripts\python.exe` / `ledger.exe`; under pwsh on Linux/macOS
+they use `.venv/bin/python` / `.venv/bin/ledger`.
+
+```bash
+pwsh -File scripts/powershell-check.ps1            # parse all + verify + e2e
+pwsh -File scripts/powershell-check.ps1 -ParseOnly # parser only
+pwsh -File scripts/verify.ps1
+pwsh -File scripts/e2e.ps1
+pwsh -File scripts/bootstrap.ps1   # in a fresh clone/temp copy
+```
+
+Checked 2026-12-15 with PowerShell 7.4.6 (official linux-x64 tarball)
+on Ubuntu 24.04: all `scripts/*.ps1` parse, `verify.ps1` and
+`e2e.ps1` pass, and `bootstrap.ps1` works in a temp copy. CI also
+runs `powershell-check.ps1 -ParseOnly` on every OS.
+
+What pwsh-on-Linux proves: script syntax, control flow, exit-code
+handling, venv/python selection logic, and that the test suite passes
+when launched from PowerShell.
+
+What it does NOT prove: Windows PATHEXT resolution, `.cmd` shim
+quoting, conhost/Windows Terminal TTY behavior for confirm/override,
+execution policy, registry, or Windows PowerShell 5.1 quirks. Those
+still need GitHub Actions `windows-latest` or the owner's PC.
 
 First real evidence, in order of preference:
 
