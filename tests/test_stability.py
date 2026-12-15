@@ -237,12 +237,18 @@ class TestPhase35(Base):
 
     def test_shims_passthrough_and_recording(self):
         fakebin = Path(self.tmp) / "fakebin"; fakebin.mkdir()
-        fake = fakebin / "databricks"
-        fake.write_text("#!/bin/sh\necho '{\"run_id\": 4242}'\nexit 3\n")
-        fake.chmod(0o755)
+        if sys.platform.startswith("win"):
+            fake = fakebin / "databricks.cmd"
+            fake.write_text('@echo off\r\necho {"run_id": 4242}\r\nexit /b 3\r\n')
+            shim_name = "databricks.cmd"
+        else:
+            fake = fakebin / "databricks"
+            fake.write_text("#!/bin/sh\necho '{\"run_id\": 4242}'\nexit 3\n")
+            fake.chmod(0o755)
+            shim_name = "databricks"
         shim_dir = Path(self.tmp) / "shims"
         old_path = os.environ["PATH"]
-        os.environ["PATH"] = f"{fakebin}:{old_path}"
+        os.environ["PATH"] = f"{fakebin}{os.pathsep}{old_path}"
         try:
             result = install_shims(["databricks"], shim_dir=shim_dir,
                                    db_path=self.ledger.path)
@@ -250,8 +256,10 @@ class TestPhase35(Base):
             env = dict(os.environ)
             env["AGENT_WORK_LEDGER_DB"] = str(self.ledger.path)
             env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+            from agent_work_ledger.platform_support import command_for_real
             proc = subprocess.run(
-                [str(shim_dir / "databricks"), "jobs", "submit", "--no-wait"],
+                command_for_real(str(shim_dir / shim_name),
+                                 ["jobs", "submit", "--no-wait"]),
                 capture_output=True, text=True, env=env, cwd=self.tmp)
             self.assertEqual(proc.returncode, 3)
             self.assertIn("4242", proc.stdout)
@@ -261,7 +269,8 @@ class TestPhase35(Base):
                                 for e in exps), exps)
             # kill switch passthrough
             self.ledger.set_kill_switch(True)
-            proc = subprocess.run([str(shim_dir / "databricks"), "jobs", "submit"],
+            proc = subprocess.run(
+                command_for_real(str(shim_dir / shim_name), ["jobs", "submit"]),
                                   capture_output=True, text=True, env=env,
                                   cwd=self.tmp)
             self.assertEqual(proc.returncode, 3)

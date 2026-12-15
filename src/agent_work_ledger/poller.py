@@ -7,6 +7,7 @@ fabricate a result.
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
 
@@ -33,8 +34,10 @@ def poll_once(ledger: Ledger, runner=None, now=None) -> dict:
     """Poll every submitted experiment once. runner(cmd)->(rc,stdout,stderr)."""
     if runner is None:
         def runner(cmd):
-            proc = subprocess.run(cmd, capture_output=True, text=True,
-                                  timeout=60)
+            from .platform_support import command_for_real
+            real = shutil.which(cmd[0]) or cmd[0]
+            proc = subprocess.run(command_for_real(real, cmd[1:]),
+                                  capture_output=True, text=True, timeout=60)
             return proc.returncode, proc.stdout, proc.stderr
     now = now or datetime.now(timezone.utc)
     rows = [dict(r) for r in ledger.conn.execute(

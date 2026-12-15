@@ -7,8 +7,12 @@ session 2 resume, search, kill switch, retention, JSON status.
 """
 import json
 import os
-import pty
-import select
+try:
+    import pty
+    import select
+except ImportError:  # Windows: no pty module
+    pty = None
+    select = None
 import subprocess
 import sys
 import tempfile
@@ -27,7 +31,9 @@ def run_cli(args, cwd, env, input_text=None):
 
 
 def run_pty(args, cwd, env, answer):
-    """Run CLI in a PTY, answering the confirmation prompt."""
+    """Run CLI in a PTY, answering the confirmation prompt (POSIX only)."""
+    if pty is None:
+        raise unittest.SkipTest("PTY not available on Windows")
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(cwd)
@@ -55,6 +61,22 @@ def run_pty(args, cwd, env, answer):
 
 
 class TestEndToEnd(unittest.TestCase):
+    def _override_pty(self, proj, env, cmd, task_id):
+        rc, output = run_pty(
+            ["override-issue", cmd, "--task", task_id], proj, env,
+            lambda text: "yes")
+        token = None
+        for line in output.splitlines():
+            if '"token"' in line:
+                token = line.split('"')[3]
+        self.assertIsNotNone(token, output)
+        r = run_cli(["experiment-check", cmd, "--task", task_id,
+                     "--override-token", token, "--json"], proj, env)
+        self.assertEqual(json.loads(r.stdout)["decision"], "allow")
+        r = run_cli(["experiment-check", cmd, "--task", task_id,
+                     "--override-token", token, "--json"], proj, env)
+        self.assertEqual(json.loads(r.stdout)["decision"], "block")
+
     def test_full_lifecycle(self):
         tmp = tempfile.mkdtemp()
         proj = Path(tmp) / "batch-planner"
@@ -107,22 +129,10 @@ class TestEndToEnd(unittest.TestCase):
                     "tool_name": "Bash",
                     "tool_input": {"command": "pytest test_planner.py -q"}})
         self.assertIn("deny", json.dumps(out))
-        # override issued via PTY (user only), consumed once
-        rc, output = run_pty(
-            ["override-issue", cmd, "--task", task_id], proj, env,
-            lambda text: "yes")
-        # override-issue prints JSON directly under TTY (no prompt)
-        token = None
-        for line in output.splitlines():
-            if '"token"' in line:
-                token = line.split('"')[3]
-        self.assertIsNotNone(token, output)
-        r = run_cli(["experiment-check", cmd, "--task", task_id,
-                     "--override-token", token, "--json"], proj, env)
-        self.assertEqual(json.loads(r.stdout)["decision"], "allow")
-        r = run_cli(["experiment-check", cmd, "--task", task_id,
-                     "--override-token", token, "--json"], proj, env)
-        self.assertEqual(json.loads(r.stdout)["decision"], "block")
+        # override issued via PTY (user only), consumed once (POSIX e2e;
+        # on Windows this is a manual interactive-terminal step)
+        if pty is not None:
+            self._override_pty(proj, env, cmd, task_id)
 
         # MCP claim proposal + no confirm tool + CLI TTY confirm
         mcp_in = "\n".join([
@@ -145,35 +155,50 @@ class TestEndToEnd(unittest.TestCase):
             import re
             m = re.search(r"confirmation code ([0-9a-f]{6})", text)
             return m.group(1) if m else "wrong"
-        rc, output = run_pty(["confirm-claim", claim_id], proj, env, answer)
-        self.assertEqual(rc, 0, output)
-        r = run_cli(["claim-list", "--task", task_id, "--json"], proj, env)
-        claims = json.loads(r.stdout)
-        confirmed = [c for c in claims if c["claim_id"] == claim_id][0]
-        self.assertEqual(confirmed["evidence_level"], "user_assertion")
+        if pty is not None:
+            rc, output = run_pty(["confirm-claim", claim_id], proj, env, answer)
+            self.assertEqual(rc, 0, output)
+            r = run_cli(["claim-list", "--task", task_id, "--json"], proj, env)
+            claims = json.loads(r.stdout)
+            confirmed = [c for c in claims if c["claim_id"] == claim_id][0]
+            self.assertEqual(confirmed["evidence_level"], "user_assertion")
 
         # fake databricks/az + shims + poller
         fakebin = Path(tmp) / "fakebin"; fakebin.mkdir()
         state = Path(tmp) / "remote_state.txt"; state.write_text("RUNNING")
-        (fakebin / "databricks").write_text(
-            "#!/bin/sh\n"
-            "if [ \"$2\" = \"submit\" ]; then echo '{\"run_id\": 999}'; exit 0; fi\n"
-            f"if [ \"$(cat {state})\" = \"RUNNING\" ]; then "
-            "echo '{\"state\": {\"life_cycle_state\": \"RUNNING\"}}'; "
-            "else echo '{\"state\": {\"life_cycle_state\": \"TERMINATED\", "
-            "\"result_state\": \"SUCCESS\"}}'; fi\n")
-        (fakebin / "az").write_text(
-            "#!/bin/sh\necho '{\"runId\": \"adf-1\"}'\n")
-        for name in ("databricks", "az"):
-            (fakebin / name).chmod(0o755)
-        env["PATH"] = f"{fakebin}:{env['PATH']}"
+        if sys.platform.startswith("win"):
+            (fakebin / "databricks.cmd").write_text(
+                "@echo off\r\n"
+                'if "%2"=="submit" (echo {"run_id": 999}& exit /b 0)\r\n'
+                f'set /p ST=<"{state}"\r\n'
+                'if "%ST%"=="RUNNING" (echo {"state": {"life_cycle_state": "RUNNING"}}) '
+                'else (echo {"state": {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS"}})\r\n')
+            (fakebin / "az.cmd").write_text(
+                '@echo off\r\necho {"runId": "adf-1"}\r\n')
+            shim_name = "databricks.cmd"
+        else:
+            (fakebin / "databricks").write_text(
+                "#!/bin/sh\n"
+                "if [ \"$2\" = \"submit\" ]; then echo '{\"run_id\": 999}'; exit 0; fi\n"
+                f"if [ \"$(cat {state})\" = \"RUNNING\" ]; then "
+                "echo '{\"state\": {\"life_cycle_state\": \"RUNNING\"}}'; "
+                "else echo '{\"state\": {\"life_cycle_state\": \"TERMINATED\", "
+                "\"result_state\": \"SUCCESS\"}}'; fi\n")
+            (fakebin / "az").write_text(
+                "#!/bin/sh\necho '{\"runId\": \"adf-1\"}'\n")
+            for name in ("databricks", "az"):
+                (fakebin / name).chmod(0o755)
+            shim_name = "databricks"
+        env["PATH"] = f"{fakebin}{os.pathsep}{env['PATH']}"
         shim_dir = Path(tmp) / "shims"
         r = run_cli(["shim", "install", "--tools", "databricks,az",
                      "--dir", str(shim_dir), "--json"], proj, env)
         self.assertEqual(r.returncode, 0, r.stderr)
         env["AGENT_WORK_LEDGER_DB"] = str(proj / ".agent-work-ledger" / "ledger.db")
+        from agent_work_ledger.platform_support import command_for_real
         proc = subprocess.run(
-            [str(shim_dir / "databricks"), "jobs", "submit", "--no-wait"],
+            command_for_real(str(shim_dir / shim_name),
+                             ["jobs", "submit", "--no-wait"]),
             cwd=proj, env=env, capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("999", proc.stdout)
@@ -217,6 +242,9 @@ class TestEndToEnd(unittest.TestCase):
         # consolidator disabled by default
         r = run_cli(["consolidate", "--task", task_id, "--json"], proj, env)
         self.assertFalse(json.loads(r.stdout)["enabled"])
+        r = run_cli(["consolidate", "status", "--json"], proj, env)
+        self.assertFalse(json.loads(r.stdout)["enabled"])
+        self.assertIn("why_disabled_by_default", json.loads(r.stdout))
 
 
 if __name__ == "__main__":

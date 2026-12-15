@@ -199,14 +199,18 @@ submitted for the same user+task.
 
 ### Writer daemon
 
-Serializes writes through a Unix socket with priority lanes
-(guard > normal > poller). Optional: absent socket means direct SQLite.
+Serializes writes with priority lanes (guard > normal > poller): Unix
+socket on Linux/macOS, authenticated TCP loopback on Windows
+(`writer.endpoint.json` holds host/port/token). Optional: absent writer
+means direct SQLite.
 
 ```bash
 ledger writer status --json
 ledger writer start --json
 ledger writer stop --json
 ```
+
+Windows install/shim/PATH details: `docs/windows-quickstart.md`.
 
 ### PATH shims
 
@@ -225,9 +229,21 @@ Kill switch on = transparent passthrough. Tools with no real binary on
 
 ### Consolidator (Phase 4)
 
-Disabled by default; `ledger consolidate --json` reports
-`{"enabled": false, "proposals_stored": 0, ...}` until you pass
-`--command` or set `consolidator_command`. The external command receives
+Disabled by default. Why: the deterministic core needs no LLM, network,
+or extra cost; the external command receives task context, so enabling
+it is an explicit user trust decision; and LLM output is probabilistic,
+so it is stored only as proposals, never facts.
+
+```bash
+ledger consolidate status --json     # enabled? why disabled? how to enable
+ledger consolidate enable --command "<external command>"
+ledger consolidate --task <task_id> --json
+ledger consolidate disable --json
+```
+
+`ledger consolidate --json` reports
+`{"enabled": false, "proposals_stored": 0, ...}` until enabled (or a
+one-off `--command` is passed). The external command receives
 bounded JSON on stdin and returns proposals; at most 10 are stored, always
 as proposed claims with `model_assertion` evidence. Proposals become
 usable only after your confirmation or experiment evidence.

@@ -11,6 +11,13 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Alberto Oropeza" }]
 dependencies = []
+classifiers = [
+    "Operating System :: OS Independent",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+]
 
 [project.scripts]
 ledger = "agent_work_ledger.cli:main"

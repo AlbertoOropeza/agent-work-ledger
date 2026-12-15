@@ -2,7 +2,7 @@
 
 Agent Work Ledger is a deterministic, local-only work ledger for AI coding
 agents. Python >= 3.11, standard library only, SQLite + FTS5 storage,
-Linux/macOS. No network service, no LLM in the core loop.
+Linux/macOS/Windows. No external network service (Windows writer is loopback-only), no LLM in the core loop.
 
 **The agent works. The harness captures and intercepts identifiable
 repetition. The deterministic projection remembers. The database proves it.
@@ -55,7 +55,7 @@ hook, MCP, config, and invariant definitions live in
 | Config | `src/agent_work_ledger/config.py` | `.ledger.yaml` subset parser and validation (no YAML dependency) |
 | Remote parsing | `src/agent_work_ledger/remote.py` | Databricks/ADF submit and state parsing (hypotheses, unvalidated) |
 | Redaction | `src/agent_work_ledger/redaction.py` | Secret redaction before storage/indexing |
-| Writer daemon | `src/agent_work_ledger/writer.py` | Experimental single-writer Unix-socket daemon, priority lanes |
+| Writer daemon | `src/agent_work_ledger/writer.py` | Experimental single-writer daemon (Unix socket POSIX / TCP loopback Windows), priority lanes |
 | PATH shims | `src/agent_work_ledger/shims.py` | Experimental command wrappers that record + pass through |
 | Poller | `src/agent_work_ledger/poller.py` | Experimental async remote-state poller with backoff |
 | Consolidator | `src/agent_work_ledger/consolidator.py` | Phase 4 optional external-command consolidator, proposals-only |
@@ -187,7 +187,7 @@ real environments.
 
 ### Writer daemon, shims, consolidator (experimental)
 
-- **Writer**: single-writer daemon over a Unix socket
+- **Writer**: single-writer daemon over a Unix socket (POSIX) or authenticated TCP loopback (Windows)
   (`writer.sock` beside the DB), priority lanes `guard` (0) > `normal` (1)
   > `poller` (2), allow-listed operations only. Absent or dead socket →
   callers fall back to direct SQLite. The daemon is an optimization for
@@ -242,7 +242,7 @@ flowchart LR
     hooks --> resume["Resume projection<br/>pack / overflow / reduced"]
     resume --> db[("SQLite + FTS5<br/>.agent-work-ledger/ledger.db")]
     core --> db
-    writer["Writer daemon (experimental)<br/>Unix socket, priority lanes"] -.-> core
+    writer["Writer daemon (experimental)<br/>Unix socket / TCP loopback, priority lanes"] -.-> core
     shims["PATH shims (experimental)"] -.-> core
     agent --> shims
     poller["Poller (experimental,<br/>profiles UNVALIDATED)"] -.-> core

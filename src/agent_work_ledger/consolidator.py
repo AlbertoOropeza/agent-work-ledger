@@ -1,18 +1,26 @@
 """Phase 4 optional consolidator interface (experimental, disabled default).
 
-No built-in LLM. An external command receives bounded JSON on stdin and
-returns {"proposals": [{"statement": ..., "kind": ...}]} on stdout.
-Proposals are stored ONLY as proposed claims with model_assertion
-evidence; consolidation can never create facts or confirm claims.
-Timeout or failure = fail open, nothing stored.
+Why disabled by default: (1) the deterministic core must work with no LLM,
+no network, and no extra cost; (2) an external command is arbitrary code
+receiving task context, so enabling it is a user trust/cost decision, not
+a default; (3) LLM interpretation is probabilistic and must never become
+fact silently. Enable explicitly:
+``ledger consolidate enable --command "<cmd>"`` then
+``ledger consolidate --task <id>``; disable with
+``ledger consolidate disable``. No built-in LLM. An external command
+receives bounded JSON on stdin and returns
+{"proposals": [{"statement": ..., "kind": ...}]} on stdout. Proposals are
+stored ONLY as proposed claims with model_assertion evidence;
+consolidation can never create facts or confirm claims. Timeout or
+failure = fail open, nothing stored.
 """
 from __future__ import annotations
 
 import json
-import shlex
 import subprocess
 
 from .core import Ledger
+from .platform_support import split_command
 
 MAX_INPUT_CHARS = 20000
 MAX_PROPOSALS = 10
@@ -38,7 +46,7 @@ def run_consolidator(ledger: Ledger, task_id: str,
     }
     text = json.dumps(payload, default=str)[:MAX_INPUT_CHARS]
     try:
-        proc = subprocess.run(shlex.split(command), input=text,
+        proc = subprocess.run(split_command(command), input=text,
                               capture_output=True, text=True,
                               timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -75,3 +83,35 @@ def run_consolidator(ledger: Ledger, task_id: str,
                      task_id=task_id, agent_actor_id="consolidator")
     return {"enabled": True, "proposals_stored": len(stored),
             "claim_ids": stored, "evidence_level": "model_assertion"}
+
+
+WHY_DISABLED = (
+    "Disabled by default: deterministic core needs no LLM/network/cost; "
+    "the external command receives task context, so enabling is an "
+    "explicit user trust decision; LLM output is probabilistic and is "
+    "stored only as proposals, never facts.")
+
+
+def consolidator_status(ledger: Ledger) -> dict:
+    command = ledger.get_setting("consolidator_command")
+    return {"enabled": bool(command), "command_configured": bool(command),
+            "proposals_only": True, "evidence_level": "model_assertion",
+            "why_disabled_by_default": WHY_DISABLED,
+            "enable": 'ledger consolidate enable --command "<external command>"',
+            "disable": "ledger consolidate disable"}
+
+
+def enable_consolidator(ledger: Ledger, command: str | None) -> dict:
+    if not command or not command.strip():
+        raise ValueError(
+            'enable requires --command "<external command>" '
+            "(it receives bounded JSON on stdin, returns proposals JSON)")
+    ledger.set_setting("consolidator_command", command.strip())
+    return {**consolidator_status(ledger),
+            "note": "Enabled. Output is proposals only, never facts."}
+
+
+def disable_consolidator(ledger: Ledger) -> dict:
+    ledger.set_setting("consolidator_command", "")
+    # get_setting returns "" which run_consolidator treats as disabled.
+    return consolidator_status(ledger)

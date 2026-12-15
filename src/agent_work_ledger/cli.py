@@ -26,9 +26,11 @@ def _print(obj) -> None:
 def _interactive_confirm(ledger: Ledger, kind: str, item_id: str,
                          statement: str) -> int:
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        from .platform_support import confirm_hint
         print("error: confirmation requires an interactive TTY; "
               "non-interactive invocation, piped stdin, environment-variable "
-              "tokens, and MCP calls cannot confirm.", file=sys.stderr)
+              f"tokens, and MCP calls cannot confirm. Please {confirm_hint()}.",
+              file=sys.stderr)
         return 2
     code = ledger.confirmation_code(item_id)
     print(f"Confirm {kind} {item_id}:\n  {statement}\n"
@@ -72,6 +74,14 @@ def _doctor(ledger: Ledger, config_path: str = ".ledger.yaml") -> dict:
         str(hooks_example) if hooks_example.exists()
         else "not in cwd; see repo examples/claude-code-settings.json")
     add("kill_switch", True, "on" if ledger.kill_switch_on else "off")
+    from .platform_support import (default_shim_dir, path_hint,
+                                   platform_label, shim_filename,
+                                   venv_python, writer_transport)
+    add("platform", True,
+        f"{platform_label()} ({sys.platform}); writer transport="
+        f"{writer_transport()}; shim file example={shim_filename('pytest')}; "
+        f"venv python={venv_python()}; shim dir={default_shim_dir()}; "
+        f"PATH hint: {path_hint(default_shim_dir())}")
     db_dir = Path(ledger.path).parent
     add("db_writable", os.access(db_dir, os.W_OK), str(db_dir))
     from .writer import writer_status
@@ -156,6 +166,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("writer")
     p.add_argument("action", choices=["start", "stop", "status", "serve"])
     p.add_argument("--socket", default=None)
+    p.add_argument("--endpoint", default=None,
+                   help="writer endpoint path (alias of --socket)")
+    p.add_argument("--transport", choices=["auto", "unix", "tcp"],
+                   default="auto",
+                   help="auto = Unix socket on POSIX, TCP loopback on Windows")
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("shim")
@@ -171,6 +186,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("consolidate")
+    p.add_argument("action", nargs="?", default="run",
+                   choices=["run", "status", "enable", "disable"],
+                   help="run (default), status, enable, or disable")
     p.add_argument("--task", default=None)
     p.add_argument("--command", dest="consolidator_command", default=None)
     p.add_argument("--timeout", type=float, default=10.0)
@@ -345,14 +363,19 @@ def _dispatch(args, ledger: Ledger) -> int:
         _print(_doctor(ledger, args.config))
     elif cmd == "writer":
         from .writer import WriterServer, start_writer, stop_writer, writer_status
+        endpoint = args.endpoint or args.socket
         if args.action == "serve":
-            WriterServer(ledger.path, args.socket).serve_forever()
+            WriterServer(ledger.path, endpoint,
+                         transport=args.transport).serve_forever()
         elif args.action == "start":
-            _print(start_writer(ledger.path, args.socket))
+            _print(start_writer(ledger.path, endpoint,
+                                transport=args.transport))
         elif args.action == "stop":
-            _print(stop_writer(ledger.path, args.socket))
+            _print(stop_writer(ledger.path, endpoint,
+                               transport=args.transport))
         else:
-            _print(writer_status(ledger.path, args.socket))
+            _print(writer_status(ledger.path, endpoint,
+                                 transport=args.transport))
     elif cmd == "shim":
         from .shims import install_shims, shim_status, uninstall_shims
         if args.action == "install":
@@ -376,10 +399,19 @@ def _dispatch(args, ledger: Ledger) -> int:
                     break
                 _time.sleep(args.interval)
     elif cmd == "consolidate":
-        from .consolidator import run_consolidator
-        task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
-        _print(run_consolidator(ledger, task_id, command=args.consolidator_command,
-                                timeout=args.timeout))
+        from .consolidator import (consolidator_status, disable_consolidator,
+                                   enable_consolidator, run_consolidator)
+        if args.action == "status":
+            _print(consolidator_status(ledger))
+        elif args.action == "enable":
+            _print(enable_consolidator(ledger, args.consolidator_command))
+        elif args.action == "disable":
+            _print(disable_consolidator(ledger))
+        else:
+            task_id = ledger.resolve_task(args.task, cwd=str(Path.cwd()))
+            _print(run_consolidator(
+                ledger, task_id, command=args.consolidator_command,
+                timeout=args.timeout))
     elif cmd == "kill-switch":
         if args.action == "status":
             _print({"kill_switch": "on" if ledger.kill_switch_on else "off",

@@ -15,7 +15,7 @@ Stop after an unexpected exit code. Report the exact command, exact stdout, exac
 - Storage: SQLite database plus FTS5 search index.
 - Language: Python 3.11 or newer.
 - Dependencies: Python standard library only. Add no dependency.
-- Platforms: Linux and macOS. Windows support does not exist in v1.
+- Platforms: Linux, macOS, and Windows. Windows differences: `scripts\bootstrap.ps1`, `.venv\Scripts\ledger.exe`, TCP-loopback writer (`writer.endpoint.json`), `.cmd` shims in `%LOCALAPPDATA%\agent-work-ledger\shims`. Read `docs/windows-quickstart.md` on Windows.
 - Default database path: `.agent-work-ledger/ledger.db` under the current directory.
 - Database override option: `--db PATH` before the subcommand.
 - Database override environment variable: `AGENT_WORK_LEDGER_DB`.
@@ -360,8 +360,9 @@ ledger writer stop --json
 
 Rules:
 
-- Writer daemon uses a Unix socket.
-- Default socket path: `writer.sock` beside the database file.
+- Writer daemon uses a Unix socket on Linux/macOS and authenticated TCP loopback on Windows.
+- Default endpoint: `writer.sock` (POSIX) or `writer.endpoint.json` (Windows) beside the database file.
+- Force transport only for tests: `ledger writer start --transport tcp --json`.
 - Priority lanes: `guard` first, `normal` second, `poller` third.
 - Writer daemon absence never blocks work. Direct SQLite access remains the fallback.
 - Start the writer daemon only after user approval.
@@ -378,7 +379,7 @@ ledger shim uninstall --json
 Rules:
 
 - Shim install requires user approval.
-- Shim directory default: `~/.agent-work-ledger/shims`.
+- Shim directory default: `~/.agent-work-ledger/shims` (POSIX) or `%LOCALAPPDATA%\agent-work-ledger\shims` with `.cmd` shims (Windows). Use the printed `path_hint` exactly.
 - User must place the shim directory first on `PATH`.
 - Shim preserves stdout, stderr, and exit code from the real command.
 - Kill switch ON makes shims pass through without recording.
@@ -404,8 +405,13 @@ Rules:
 ### Consolidator
 
 ```bash
+ledger consolidate status --json
+ledger consolidate enable --command "<external command>"   # user approval required
 ledger consolidate --json
+ledger consolidate disable --json
 ```
+
+Why disabled by default: deterministic core needs no LLM/network/cost; the external command receives task context, so enabling is an explicit user trust decision; LLM output is probabilistic and stored only as proposals.
 
 Expected disabled output:
 

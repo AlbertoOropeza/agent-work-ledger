@@ -1,14 +1,19 @@
-"""Single-writer daemon over a Unix socket (Phase 3.5, experimental).
+"""Single-writer daemon (Phase 3.5, experimental), cross-platform.
 
-Priority lanes: guard (0) > normal (1) > poller (2). If the socket is
-absent or dead, callers fall back to direct SQLite access; the daemon is
-an optimization for write contention, never a hard dependency.
+POSIX: Unix socket beside the DB. Windows (or forced): TCP loopback on
+127.0.0.1 with an ephemeral port; endpoint + random token are written to
+``writer.endpoint.json`` beside the DB and every request must present
+the token. Priority lanes: guard (0) > normal (1) > poller (2). If the
+writer is absent or dead, callers fall back to direct SQLite access; the
+daemon is an optimization for write contention, never a hard dependency.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import queue
+import secrets
 import socket
 import subprocess
 import sys
@@ -17,6 +22,8 @@ import time
 from pathlib import Path
 
 from .core import Ledger
+from .platform_support import (default_writer_endpoint, detached_popen_kwargs,
+                               is_windows, platform_label, writer_transport)
 
 PRIORITIES = {"guard": 0, "normal": 1, "poller": 2}
 _ALLOWED_OPS = {"ping", "status", "add_event", "check_experiment",
@@ -25,7 +32,23 @@ _ALLOWED_OPS = {"ping", "status", "add_event", "check_experiment",
 
 
 def default_socket_path(db_path: str | Path) -> Path:
-    return Path(db_path).parent / "writer.sock"
+    """Back-compat name: default endpoint path for this platform."""
+    return default_writer_endpoint(db_path)
+
+
+def _resolve_endpoint(db_path, socket_path=None, transport=None,
+                      platform_name=None):
+    """Return (transport, endpoint_path). A .json path means TCP; a .sock
+    path on a TCP platform maps to the sibling endpoint file."""
+    chosen = writer_transport(platform_name, transport)
+    if socket_path:
+        path = Path(socket_path)
+        if path.suffix == ".json":
+            return "tcp", path
+        if chosen == "tcp" and path.suffix == ".sock":
+            return "tcp", path.with_name("writer.endpoint.json")
+        return chosen, path
+    return chosen, default_writer_endpoint(db_path, platform_name, transport)
 
 
 def _execute(ledger: Ledger, op: str, args: dict):
@@ -37,9 +60,13 @@ def _execute(ledger: Ledger, op: str, args: dict):
 
 
 class WriterServer:
-    def __init__(self, db_path, socket_path=None):
+    def __init__(self, db_path, socket_path=None, transport=None,
+                 platform_name=None):
         self.db_path = str(db_path)
-        self.socket_path = Path(socket_path or default_socket_path(db_path))
+        self.transport, self.socket_path = _resolve_endpoint(
+            db_path, socket_path, transport, platform_name)
+        self.endpoint_path = self.socket_path
+        self.token = secrets.token_hex(32) if self.transport == "tcp" else None
         self.queue: queue.PriorityQueue = queue.PriorityQueue()
         self._seq = 0
         self._lock = threading.Lock()
@@ -65,17 +92,30 @@ class WriterServer:
                 reply.put({"ok": False, "error": str(exc)})
         ledger.close()
 
+    def _check_not_running(self):
+        if self.socket_path.exists():
+            try:
+                WriterClient(self.socket_path, timeout=0.3,
+                             transport=self.transport).call("ping")
+                raise RuntimeError(
+                    f"writer already running on {self.socket_path}")
+            except (OSError, ConnectionError, RuntimeError) as exc:
+                if "already running" in str(exc):
+                    raise
+                self.socket_path.unlink(missing_ok=True)  # stale
+
     def serve_forever(self):
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
-        if self.socket_path.exists():
-            # Stale socket handling: if nobody answers, unlink and rebind.
-            try:
-                WriterClient(self.socket_path, timeout=0.3).call("ping")
-                raise RuntimeError(f"writer already running on {self.socket_path}")
-            except (OSError, ConnectionError):
-                self.socket_path.unlink(missing_ok=True)
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(str(self.socket_path))
+        self._check_not_running()
+        if self.transport == "tcp":
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            srv.bind(("127.0.0.1", 0))
+            port = srv.getsockname()[1]
+            self._write_endpoint(port)
+        else:
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(self.socket_path))
         srv.listen(64)
         srv.settimeout(0.5)
         worker = threading.Thread(target=self._worker, daemon=True)
@@ -92,6 +132,18 @@ class WriterServer:
             srv.close()
             self.socket_path.unlink(missing_ok=True)
 
+    def _write_endpoint(self, port: int):
+        payload = {"transport": "tcp", "host": "127.0.0.1", "port": port,
+                   "token": self.token, "pid": os.getpid()}
+        tmp = self.socket_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        if not is_windows():
+            try:
+                tmp.chmod(0o600)
+            except OSError:
+                pass
+        os.replace(tmp, self.socket_path)
+
     def _handle(self, conn):
         with conn:
             data = b""
@@ -107,6 +159,12 @@ class WriterServer:
             except (json.JSONDecodeError, ValueError) as exc:
                 conn.sendall((json.dumps({"ok": False, "error": str(exc)}) + "\n").encode())
                 return
+            if self.transport == "tcp":
+                presented = str(req.get("token") or "")
+                if not hmac.compare_digest(presented, self.token or ""):
+                    conn.sendall((json.dumps(
+                        {"ok": False, "error": "invalid writer token"}) + "\n").encode())
+                    return
             reply: queue.Queue = queue.Queue()
             with self._lock:
                 self._seq += 1
@@ -121,17 +179,49 @@ class WriterServer:
 
 
 class WriterClient:
-    def __init__(self, socket_path, timeout=5.0):
-        self.socket_path = str(socket_path)
+    def __init__(self, socket_path, timeout=5.0, transport=None,
+                 platform_name=None):
+        path = Path(socket_path)
+        if transport is None:
+            transport = "tcp" if path.suffix == ".json" else \
+                writer_transport(platform_name)
+            if transport == "tcp" and path.suffix == ".sock":
+                path = path.with_name("writer.endpoint.json")
+        self.transport = transport
+        self.socket_path = str(path)
+        self.endpoint_path = path
         self.timeout = timeout
+
+    def _connect(self):
+        if self.transport == "tcp":
+            endpoint = json.loads(
+                Path(self.socket_path).read_text(encoding="utf-8"))
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(self.timeout)
+            try:
+                sock.connect((endpoint.get("host", "127.0.0.1"),
+                              int(endpoint["port"])))
+            except OSError:
+                sock.close()
+                raise
+            return sock, endpoint.get("token")
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        try:
+            sock.connect(self.socket_path)
+        except OSError:
+            sock.close()
+            raise
+        return sock, None
 
     def call(self, op: str, args: dict | None = None,
              priority: str = "normal"):
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(self.timeout)
-            sock.connect(self.socket_path)
-            sock.sendall((json.dumps(
-                {"op": op, "args": args or {}, "priority": priority}) + "\n").encode())
+        sock, token = self._connect()
+        with sock:
+            request = {"op": op, "args": args or {}, "priority": priority}
+            if token:
+                request["token"] = token
+            sock.sendall((json.dumps(request) + "\n").encode())
             data = b""
             while not data.endswith(b"\n"):
                 chunk = sock.recv(65536)
@@ -144,57 +234,70 @@ class WriterClient:
         return response.get("result")
 
 
-def writer_status(db_path, socket_path=None) -> dict:
-    sock = Path(socket_path or default_socket_path(db_path))
-    if not sock.exists():
-        return {"running": False, "socket": str(sock)}
+def writer_status(db_path, socket_path=None, transport=None,
+                  platform_name=None) -> dict:
+    chosen, endpoint = _resolve_endpoint(db_path, socket_path, transport,
+                                         platform_name)
+    base = {"transport": chosen, "platform": platform_label(platform_name),
+            "socket": str(endpoint), "endpoint": str(endpoint)}
+    if not endpoint.exists():
+        return {"running": False, **base}
     try:
-        result = WriterClient(sock, timeout=1.0).call("ping")
-        return {"running": True, "socket": str(sock), **(result or {})}
-    except (OSError, ConnectionError, RuntimeError) as exc:
-        return {"running": False, "socket": str(sock),
-                "stale": True, "error": str(exc)}
+        result = WriterClient(endpoint, timeout=1.0,
+                              transport=chosen).call("ping")
+        return {"running": True, **base, **(result or {})}
+    except (OSError, ConnectionError, RuntimeError, ValueError,
+            KeyError) as exc:
+        return {"running": False, **base, "stale": True, "error": str(exc)}
 
 
-def start_writer(db_path, socket_path=None) -> dict:
-    status = writer_status(db_path, socket_path)
+def start_writer(db_path, socket_path=None, transport=None,
+                 platform_name=None) -> dict:
+    status = writer_status(db_path, socket_path, transport, platform_name)
     if status["running"]:
         return {**status, "started": False}
-    sock = Path(socket_path or default_socket_path(db_path))
-    sock.parent.mkdir(parents=True, exist_ok=True)
-    if sock.exists():
-        sock.unlink()  # stale
+    chosen, endpoint = _resolve_endpoint(db_path, socket_path, transport,
+                                         platform_name)
+    endpoint.parent.mkdir(parents=True, exist_ok=True)
+    if endpoint.exists():
+        endpoint.unlink()  # stale
     env = dict(os.environ)
     package_parent = str(Path(__file__).resolve().parent.parent)
     env["PYTHONPATH"] = package_parent + (
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     proc = subprocess.Popen(
         [sys.executable, "-m", "agent_work_ledger", "--db", str(db_path),
-         "writer", "serve", "--socket", str(sock)],
+         "writer", "serve", "--socket", str(endpoint),
+         "--transport", chosen],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, env=env)
+        env=env, **detached_popen_kwargs(platform_name))
     for _ in range(50):
         time.sleep(0.1)
-        status = writer_status(db_path, sock)
+        status = writer_status(db_path, endpoint, chosen, platform_name)
         if status["running"]:
             return {**status, "started": True, "pid": proc.pid}
         if proc.poll() is not None:
             break
-    return {"running": False, "socket": str(sock), "started": False,
+    return {"running": False, "transport": chosen, "socket": str(endpoint),
+            "endpoint": str(endpoint), "started": False,
             "error": "writer failed to start; direct SQLite fallback applies"}
 
 
-def stop_writer(db_path, socket_path=None) -> dict:
-    sock = Path(socket_path or default_socket_path(db_path))
-    if not sock.exists():
-        return {"running": False, "stopped": False}
+def stop_writer(db_path, socket_path=None, transport=None,
+                platform_name=None) -> dict:
+    chosen, endpoint = _resolve_endpoint(db_path, socket_path, transport,
+                                         platform_name)
+    if not endpoint.exists():
+        return {"running": False, "stopped": False, "transport": chosen}
     try:
-        WriterClient(sock, timeout=2.0).call("shutdown", priority="guard")
-    except (OSError, ConnectionError, RuntimeError):
-        sock.unlink(missing_ok=True)
-        return {"running": False, "stopped": True, "stale_removed": True}
+        WriterClient(endpoint, timeout=2.0,
+                     transport=chosen).call("shutdown", priority="guard")
+    except (OSError, ConnectionError, RuntimeError, ValueError, KeyError):
+        endpoint.unlink(missing_ok=True)
+        return {"running": False, "stopped": True, "stale_removed": True,
+                "transport": chosen}
     for _ in range(30):
-        if not sock.exists():
+        if not endpoint.exists():
             break
         time.sleep(0.1)
-    return {"running": False, "stopped": True}
+    return {"running": False, "stopped": True, "transport": chosen}

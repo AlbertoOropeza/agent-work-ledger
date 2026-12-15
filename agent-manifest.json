@@ -7,7 +7,8 @@
   "python_requires": ">=3.11",
   "platforms": [
     "linux",
-    "macos"
+    "macos",
+    "windows"
   ],
   "dependencies": [],
   "entry_points": {
@@ -19,7 +20,10 @@
     "bootstrap": "bash scripts/bootstrap.sh",
     "verify": "bash scripts/verify.sh",
     "e2e": "bash scripts/e2e.sh",
-    "tests": "PYTHONPATH=src python3 -m unittest discover -s tests -v"
+    "tests": "PYTHONPATH=src python3 -m unittest discover -s tests -v",
+    "bootstrap_windows": "powershell -ExecutionPolicy Bypass -File scripts\\bootstrap.ps1",
+    "verify_windows": "powershell -ExecutionPolicy Bypass -File scripts\\verify.ps1",
+    "e2e_windows": "powershell -ExecutionPolicy Bypass -File scripts\\e2e.ps1"
   },
   "documentation": {
     "agents": "AGENTS.md",
@@ -40,7 +44,8 @@
       "docs/diagrams/data-model.drawio",
       "docs/diagrams/async-remote-jobs.drawio"
     ],
-    "examples": "examples/agent-session/"
+    "examples": "examples/agent-session/",
+    "windows_quickstart": "docs/windows-quickstart.md"
   },
   "storage": {
     "engine": "SQLite (WAL) + FTS5",
@@ -1140,7 +1145,7 @@
     {
       "name": "doctor",
       "usage": "ledger doctor [--json] [--config PATH]",
-      "description": "Health checks: python, version, db_integrity, fts5, config, hooks_example, kill_switch, db_writable, writer.",
+      "description": "Health checks: python, version, db_integrity, fts5, config, hooks_example, kill_switch, platform, db_writable, writer.",
       "positional_arguments": [],
       "options": [
         {
@@ -1182,8 +1187,8 @@
     },
     {
       "name": "writer",
-      "usage": "ledger writer {start|stop|status|serve} [--socket PATH] [--json]",
-      "description": "Experimental single-writer Unix-socket daemon. Absent socket = direct SQLite fallback.",
+      "usage": "ledger writer {start|stop|status|serve} [--socket PATH] [--endpoint PATH] [--transport auto|unix|tcp] [--json]",
+      "description": "Experimental single-writer daemon. POSIX: Unix socket. Windows: authenticated TCP loopback (127.0.0.1, token in writer.endpoint.json). Absent writer = direct SQLite fallback.",
       "positional_arguments": [
         {
           "name": "action",
@@ -1196,7 +1201,19 @@
           "name": "--socket",
           "takes_value": true,
           "default": null,
-          "description": "default: writer.sock beside DB"
+          "description": "endpoint path; default writer.sock (POSIX) or writer.endpoint.json (Windows) beside DB"
+        },
+        {
+          "name": "--endpoint",
+          "takes_value": true,
+          "default": null,
+          "description": "alias of --socket"
+        },
+        {
+          "name": "--transport",
+          "takes_value": true,
+          "default": "auto",
+          "description": "auto|unix|tcp; auto = unix on POSIX, tcp on Windows"
         },
         {
           "name": "--json",
@@ -1210,7 +1227,10 @@
         "type": "object",
         "status_keys": [
           "running",
-          "socket"
+          "transport",
+          "platform",
+          "socket",
+          "endpoint"
         ],
         "optional_keys": [
           "ok",
@@ -1234,7 +1254,7 @@
     {
       "name": "shim",
       "usage": "ledger shim {install|uninstall|status} [--tools LIST] [--dir PATH] [--json]",
-      "description": "Experimental PATH shims: record experiment, run real binary preserving stdout/stderr/exit code.",
+      "description": "Experimental PATH shims: record experiment, run real binary preserving stdout/stderr/exit code. POSIX executable scripts; Windows .cmd shims in %LOCALAPPDATA%\\agent-work-ledger\\shims.",
       "positional_arguments": [
         {
           "name": "action",
@@ -1253,7 +1273,7 @@
           "name": "--dir",
           "takes_value": true,
           "default": null,
-          "description": "default ~/.agent-work-ledger/shims"
+          "description": "default ~/.agent-work-ledger/shims (POSIX) or %LOCALAPPDATA%\\agent-work-ledger\\shims (Windows)"
         },
         {
           "name": "--json",
@@ -1347,9 +1367,15 @@
     },
     {
       "name": "consolidate",
-      "usage": "ledger consolidate [--task TASK] [--command CMD] [--timeout SECONDS] [--json]",
-      "description": "Phase 4 optional consolidator. Disabled by default; external command returns proposals stored only as proposed model_assertion claims (max 10). Fail open.",
-      "positional_arguments": [],
+      "usage": "ledger consolidate [run|status|enable|disable] [--task TASK] [--command CMD] [--timeout SECONDS] [--json]",
+      "description": "Phase 4 optional consolidator. Disabled by default because the deterministic core needs no LLM/network/cost, the external command receives task context (explicit user trust decision), and LLM output is probabilistic. Enable: ledger consolidate enable --command CMD. Proposals stored only as proposed model_assertion claims (max 10). Fail open.",
+      "positional_arguments": [
+        {
+          "name": "action",
+          "required": false,
+          "description": "run (default)|status|enable|disable"
+        }
+      ],
       "options": [
         {
           "name": "--task",
@@ -1401,7 +1427,7 @@
       },
       "tty_required": false,
       "agent_allowed": true,
-      "notes": "Configuring a consolidator command requires user approval. Proposals are never facts."
+      "notes": "Configuring/enabling a consolidator command requires user approval. Proposals are never facts."
     }
   ],
   "guard": {
@@ -1923,6 +1949,6 @@
     "Kill switch on: no resume injection, no guard blocking, observe-only capture by default.",
     "Resume projection is deterministic with explicit quotas and omission counts; no LLM consolidator in v1.",
     "Subagents are inside the guard boundary via session-family root_session_id.",
-    "Python standard library only; Linux/macOS; local-only storage."
+    "Python standard library only; Linux/macOS/Windows; local-only storage."
   ]
 }

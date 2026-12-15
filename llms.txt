@@ -29,6 +29,7 @@
   claims, overrides, kill switch, doctor, optional subsystems.
 - [docs/developer-guide.md](docs/developer-guide.md): repo layout, module
   map, tests, extension points, invariants.
+- [docs/windows-quickstart.md](docs/windows-quickstart.md): Windows install, writer, shims, PowerShell.
 - [docs/spec.md](docs/spec.md): consolidated specification.
 - [docs/testing.md](docs/testing.md): simulation and test plan.
 - [docs/dogfood-report.md](docs/dogfood-report.md): dogfood findings.

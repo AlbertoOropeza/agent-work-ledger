@@ -69,7 +69,7 @@ Databricks/ADF environment.
 | `config.py` | `.ledger.yaml` subset parser + validation | `parse_ledger_yaml()`, `check_config()` |
 | `remote.py` | Databricks/ADF submit/state parsing | `detect_async_submit()`, `parse_*()` |
 | `redaction.py` | Secret redaction | `redact()` |
-| `writer.py` | Unix-socket single-writer daemon | `WriterServer`, `WriterClient`, `start_writer()`, `stop_writer()` |
+| `writer.py` | Single-writer daemon (Unix socket POSIX / TCP loopback Windows) | `WriterServer`, `WriterClient`, `start_writer()`, `stop_writer()` |
 | `shims.py` | PATH shim install/run/uninstall | `install_shims()`, `shim_main()` |
 | `poller.py` | Remote-state polling with backoff | `poll_once()` |
 | `consolidator.py` | Phase 4 proposals-only consolidator | `run_consolidator()` |
@@ -107,8 +107,10 @@ Databricks/ADF environment.
 9. **Deterministic projection.** Resume pack selection uses explicit
    quotas and omission counts. No weighted ranking, no LLM in v1
    projection.
-10. **Stdlib only, Linux/macOS.** No new dependencies. Unix sockets and
-    PATH shims assume POSIX.
+10. **Stdlib only, Linux/macOS/Windows.** No new dependencies. Platform
+    branching lives in `platform_support.py` with explicit
+    `platform_name` parameters so Windows branches are unit-tested on
+    Linux (`tests/test_windows.py`); CI also runs `windows-latest`.
 11. **Unvalidated remote profiles stay labeled.** Poller output keeps
     `"unvalidated_profiles": true` until real-environment validation;
     docs and code comments keep the experimental label.

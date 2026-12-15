@@ -86,7 +86,7 @@ Not production-validated against real Databricks/ADF/Claude Code (below).
 - Databricks/ADF command/output profiles are hypotheses until run
   against real environments; run-ID extractors may need adjustment.
 - Claude Code hook payload shapes simulated, not live-verified.
-- Windows out of scope (Unix socket writer, POSIX shims).
+- Windows was out of scope at report time; since added (TCP-loopback writer, `.cmd` shims, PowerShell scripts, `tests/test_windows.py`, windows-latest CI).
 - Search at 100k events ~266ms p50; fine locally, optimize if needed.
 - TTY confirmation is an auditable user action, not a cryptographic
   boundary against a malicious same-user process.

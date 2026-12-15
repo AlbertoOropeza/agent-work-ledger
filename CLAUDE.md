@@ -50,3 +50,5 @@ Follow `AGENTS.md` exactly. CLAUDE.md lists essentials only.
 - Never edit the SQLite database directly. Never delete the database to
   clear a block. Never add dependencies. Never invent IDs, commands,
   options, or output keys — copy IDs character for character.
+
+- Windows supported: `scripts\bootstrap.ps1`, `.venv\Scripts\ledger.exe`, TCP-loopback writer, `.cmd` shims. See `docs/windows-quickstart.md`. Consolidator enable flow: `ledger consolidate status|enable --command CMD|disable`.

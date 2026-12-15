@@ -99,8 +99,12 @@ def check_config(config_path: str | Path, root: str | Path | None = None,
     if changed_files:
         declared = config["declared_paths"] + config["watch_paths"]
         for changed in changed_files:
-            if declared and not any(changed == d or changed.startswith(d.rstrip("/") + "/")
-                                    for d in declared):
+            norm_changed = changed.replace("\\", "/")
+            if declared and not any(
+                    norm_changed == d.replace("\\", "/")
+                    or norm_changed.startswith(
+                        d.replace("\\", "/").rstrip("/") + "/")
+                    for d in declared):
                 warnings.append(f"changed file outside declared/watch paths: {changed}")
                 suggestions.append(f"consider declaring {changed} or its directory")
     if not config["declared_paths"]:

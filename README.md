@@ -19,7 +19,7 @@ single-writer daemon, PATH shims, Databricks/ADF poller. Phase 4
 (experimental): proposals-only consolidator, disabled by default.
 
 No LLM consolidator in v1. Python >= 3.11, standard library only,
-Linux/macOS (Windows out of scope for v1).
+Linux/macOS/Windows. Windows: `powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1`, then `.venv\Scripts\ledger.exe doctor --json`; see `docs/windows-quickstart.md`.
 
 ## Install
 
@@ -131,11 +131,13 @@ ledger kill-switch status
 ## Optional subsystems (experimental)
 
 ```bash
-ledger writer start|stop|status --json   # single-writer Unix-socket daemon
+ledger writer start|stop|status --json   # single-writer daemon (Unix socket; TCP loopback on Windows)
 ledger shim install|uninstall|status --json  # PATH shims (databricks,az,pytest)
 ledger poller run-once --json            # Databricks/ADF remote-state poller
 ledger poller daemon --interval 30 --max-iterations 10 --json
-ledger consolidate --json                # proposals-only; disabled by default
+ledger consolidate status --json         # proposals-only; disabled by default (see below)
+ledger consolidate enable --command "<cmd>"  # explicit user opt-in
+ledger consolidate disable --json
 ```
 
 The writer daemon is an optimization, never a hard dependency (direct
@@ -144,6 +146,12 @@ stdout/stderr/exit code. The poller completes submitted remote experiments
 only on terminal remote state; Databricks/ADF profiles are **unvalidated**
 and poller output carries `"unvalidated_profiles": true`. The consolidator
 stores external-command output only as proposed `model_assertion` claims.
+It is disabled by default because the deterministic core needs no LLM,
+network, or extra cost; the external command receives task context, so
+enabling it is an explicit user trust decision; and LLM output is
+probabilistic. Enable with `ledger consolidate enable --command "<cmd>"`,
+check with `ledger consolidate status --json`, turn off with
+`ledger consolidate disable --json`.
 
 ## Configuration
 
@@ -168,6 +176,7 @@ Machine-readable definitions: `agent-manifest.json`.
 - `CLAUDE.md` — essentials, pointing to `AGENTS.md`
 - `llms.txt` — documentation index for LLM tools
 - `docs/agent-quickstart.md` — 5-minute walkthrough with expected outputs
+- `docs/windows-quickstart.md` — Windows install, writer/shims, PowerShell scripts
 - `docs/architecture.md` — design, invariants, Mermaid diagrams
 - `docs/user-guide.md` — daily use, hooks, claims, overrides, troubleshooting
 - `docs/developer-guide.md` — repo layout, module map, extension points
@@ -204,7 +213,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
   the resume pack mitigates that probabilistically.
 - Confirmation/override TTY gates prevent routine agent self-confirmation,
   not a malicious process running as the same OS user.
-- Windows is out of scope for v1.
+- Windows is supported (TCP-loopback writer, `.cmd` shims, PowerShell scripts); see `docs/windows-quickstart.md`. PTY-based e2e steps are POSIX-only.
 
 ## License
 

@@ -106,7 +106,7 @@ def _canonical_path(token: str, cwd: str) -> tuple[str, bool]:
     """Return (canonical, exists). Only path-looking tokens are rewritten."""
     if token.startswith("-") or "://" in token or "=" in token.split("/")[0]:
         return token, True
-    looks_like_path = ("/" in token or token in (".", "..")
+    looks_like_path = ("/" in token or "\\" in token or token in (".", "..")
                        or token.endswith((".py", ".yaml", ".yml", ".json", ".md", ".sql", ".txt")))
     if not looks_like_path:
         return token, True
@@ -132,12 +132,15 @@ def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, 
     """Return (canonical argv, confidence, tool)."""
     if not tokens:
         return [], "unknown", None
-    tool = os.path.basename(tokens[0])
+    from .platform_support import executable_basename
+    tool = executable_basename(tokens[0]).lower()
     tool = _ALIASES.get(tool, tool)
     rest = tokens[1:]
     # `python -m pytest ...` and `pytest ...` are the same experiment.
+    module = (rest[1].replace("\\", "/").split("/")[-1].lower()
+              .removesuffix(".exe")) if len(rest) >= 2 else ""
     if tool in ("python", "python3") and len(rest) >= 2 and rest[0] == "-m" \
-            and os.path.basename(rest[1]) in ("pytest", "py.test"):
+            and module in ("pytest", "py.test"):
         tool, rest = "pytest", rest[2:]
     confidence = "exact"
     canonical_rest: list[str] = []
@@ -173,7 +176,8 @@ def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, 
     return [tool] + canonical_rest, "probable", tool
 
 
-def normalize_command(command: str, cwd: str | None = None) -> NormalizedCommand:
+def normalize_command(command: str, cwd: str | None = None,
+                      platform_name: str | None = None) -> NormalizedCommand:
     cwd = cwd or os.getcwd()
     raw = (command or "").strip() if isinstance(command, str) else ""
     if len(raw) > 20000:
@@ -193,7 +197,9 @@ def normalize_command(command: str, cwd: str | None = None) -> NormalizedCommand
 
     for part in _split_compound(raw):
         try:
-            tokens = shlex.split(part)
+            from .platform_support import is_windows, split_command
+            tokens = (split_command(part, platform_name)
+                      if is_windows(platform_name) else shlex.split(part))
         except ValueError:
             return NormalizedCommand([], _hash([raw]), "unknown", reason="shell parse failure")
         if not tokens:
@@ -204,9 +210,12 @@ def normalize_command(command: str, cwd: str | None = None) -> NormalizedCommand
         # Unwrap bash -c / sh -c recursively (one level is enough for Phase 1,
         # loop guards depth).
         depth = 0
-        while (len(tokens) >= 3 and os.path.basename(tokens[0]) in ("bash", "sh", "zsh")
-               and tokens[1] == "-c" and depth < 3):
-            inner = normalize_command(tokens[2], effective_cwd)
+        while (len(tokens) >= 3 and tokens[0].replace("\\", "/")
+               .split("/")[-1].lower().removesuffix(".exe")
+               in ("bash", "sh", "zsh", "cmd", "powershell", "pwsh")
+               and tokens[1].lower() in ("-c", "/c", "-command")
+               and depth < 3):
+            inner = normalize_command(tokens[2], effective_cwd, platform_name)
             if inner.confidence == "unknown":
                 return inner
             segments.extend(inner.segments)
