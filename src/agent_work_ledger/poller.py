@@ -15,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 
 from .classifier import classify
 from .core import Ledger, now_iso
-from .remote import parse_adf_pipeline_run, parse_databricks_get_run
+from .remote import (parse_adf_pipeline_run, parse_bigquery_job,
+                     parse_databricks_get_run)
 
 TERMINAL = {"succeeded", "failed", "cancelled"}
 
@@ -43,6 +44,14 @@ def _status_command(exp: dict) -> list[str] | None:
         cmd = ["databricks", "jobs", "get-run", str(run_id)]
         if context.get("profile"):
             cmd += ["--profile", str(context["profile"])]
+        return cmd
+    if exp.get("remote_system") == "bigquery":
+        cmd = ["bq", "show", "--format=json", "--job=true"]
+        if context.get("project_id"):
+            cmd.append(f"--project_id={context['project_id']}")
+        if context.get("location"):
+            cmd.append(f"--location={context['location']}")
+        cmd.append(str(run_id))
         return cmd
     if exp.get("remote_system") == "adf":
         factory = context.get("factory_name")
@@ -129,9 +138,10 @@ def poll_once(ledger: Ledger, runner=None, now=None) -> dict:
                            "remote_state_checked_at": now.isoformat()}})
             summary["errors"] += 1
             continue
-        state = (parse_databricks_get_run(stdout)
-                 if exp["remote_system"] == "databricks"
-                 else parse_adf_pipeline_run(stdout))
+        state = {"databricks": parse_databricks_get_run,
+                 "adf": parse_adf_pipeline_run,
+                 "bigquery": parse_bigquery_job}.get(
+                     exp["remote_system"], lambda _s: "unknown")(stdout)
         if state in TERMINAL:
             cls = classify(None, None, stdout, stderr, remote_state=state)
             _write(ledger, "poller_complete_experiment", {

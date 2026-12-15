@@ -60,7 +60,51 @@ governance, serverless/cluster startup behavior, permissions, quotas,
 rate limits, and any output-shape drift in the real service. Treat the
 Databricks profile as **emulator-validated, cloud-unvalidated**.
 
-## Azure / ADF — no ADF emulator found
+## cloudemu ADF + BigQuery — checked 2026-12-15
+
+[cloudemu](https://github.com/stackshy/cloudemu) **v2.15.1** release
+binary (SHA-256 verified), Azure HTTPS endpoint + GCP endpoint.
+It claims `azure/datafactory` (api-version 2018-06-01). Reality:
+
+- Resource group create: 201. Factory create/get: 201/200,
+  `provisioningState=Succeeded`, system-assigned identity present.
+- Pipeline PUT, `createRun`, pipeline-run GET, `queryPipelineRuns`,
+  cancel: **404 `data factory sub-resource is not supported`** for all.
+- cloudemu BigQuery is metadata-only: dataset/table create 200,
+  `POST /queries` and `POST /jobs` **405 method not allowed**.
+
+Verdict: cloudemu validates factory CRUD shapes only. ADF
+pipeline-run shapes remain **not validated**. Harness:
+`bash scripts/cloudemu-adf-e2e.sh --require` with
+`CLOUDEMU_AZURE_ENDPOINT=https://127.0.0.1:4568` (skip-clean without).
+
+## BigQuery — goccy emulator validated 2026-12-15
+
+goccy/bigquery-emulator **v0.6.1** linux-amd64 binary, REST port
+19050, project `test`. Green twice via
+`bash scripts/bigquery-emulator-e2e.sh --require`:
+
+- Dataset/table create, insertAll, sync query `SELECT n` → row `7`,
+  `jobComplete=true`; bad table → HTTP 400 `Table not found`.
+- `jobs` insert with `jobReference` → `status.state=DONE`; failed job
+  carries `errorResult` in insert response. Note emulator quirk:
+  `jobs.get` for the failed job drops `errorResult` (real BigQuery
+  retains it); `getQueryResults` returns 400. Poller therefore maps
+  DONE+errorResult→failed, DONE alone→succeeded, and a failed job
+  polled only via `jobs.get` on this emulator could read succeeded.
+- Cancel of a DONE job returns 200 with the job, state stays DONE.
+- Ledger integration: new `bigquery` profile detects
+  `bq query|load|extract|cp --nosync`, extracts `jobReference.jobId`,
+  persists project/location, poller runs
+  `bq show --format=json --job=true --project_id=.. --location=.. JOB`
+  and maps PENDING/RUNNING/DONE(+errorResult). Record+poller against
+  emulator job: submitted → completed.
+
+Sanitized shapes: `tests/fixtures/cloudemu-bigquery-shapes.json`.
+BigQuery profile is **emulator-validated, real-GCP-unvalidated**
+(auth, IAM, quotas, bq CLI exact output, load/extract jobs untested).
+
+## Azure / ADF — other emulators
 
 - LocalStack for Azure (public preview) emulates 40+ Azure services via
   Azure CLI/Bicep/Terraform, but its published service list does **not**
@@ -83,7 +127,8 @@ cancel pipeline runs through shim + poller, and resource-group deletion.
 |---|---|---|---|
 | Databricks submit/run-now/get-run/cancel shapes | MiniLake + CLI v1.31.0 | yes | no |
 | Databricks SDK jobs/SQL/warehouse | MiniLake + SDK 0.176.0 | yes | no |
-| ADF create-run/pipeline-run show | no emulator exists | yes | no |
+| ADF create-run/pipeline-run show | cloudemu factory CRUD only; sub-resources 404 | yes | no |
+| BigQuery query/jobs insert/get/cancel | goccy v0.6.1 REST | yes | no |
 | Azure Storage blob | Azurite | n/a | no |
 | Claude Code hooks | no | yes | no |
-| Windows writer/shims/scripts | simulated branches | yes | no real Windows run |
+| Windows writer/shims/scripts | simulated branches; Wine crashed in VM (see docs/windows-testing.md) | yes | no real Windows run |

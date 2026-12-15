@@ -2023,8 +2023,9 @@
     "Python standard library only; Linux/macOS/Windows; local-only storage."
   ],
   "emulator_validation": {
-    "databricks": "MiniLake 1.9.3 + Databricks CLI v1.31.0 + SDK 0.176.0 validated 2026-12-15; cloud unvalidated",
-    "adf": "simulated only; no ADF emulator found (LocalStack Azure preview service list excludes Data Factory)",
-    "azure_storage": "Azurite blob smoke validated 2026-12-15"
+    "databricks": "MiniLake 1.9.3 + Databricks CLI v1.31.0 emulator-validated; cloud-unvalidated",
+    "adf": "simulated only; cloudemu v2.15.1 factory CRUD only, pipeline sub-resources 404; LocalStack Azure excludes Data Factory",
+    "bigquery": "goccy/bigquery-emulator v0.6.1 REST emulator-validated (query/jobs/cancel, ledger poller); real GCP unvalidated",
+    "windows": "simulated branches; Wine 9.0 crashed in VM; see docs/windows-testing.md"
   }
 }

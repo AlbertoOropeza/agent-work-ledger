@@ -182,7 +182,7 @@ Machine-readable definitions: `agent-manifest.json`.
 - `docs/developer-guide.md` — repo layout, module map, extension points
 - `docs/spec.md` — consolidated specification
 - `docs/testing.md` — simulation and test plan
-- `docs/emulator-testing.md` — MiniLake/Azurite emulator validation, validated-vs-simulated matrix
+- `docs/emulator-testing.md` — MiniLake/cloudemu/goccy/Azurite emulator validation, validated-vs-simulated matrix
 - `docs/dogfood-report.md` — empirical dogfood findings and metrics
 - `examples/agent-session/` — sample hook payloads/responses, resume pack
 

@@ -1,4 +1,4 @@
-"""Parsing of async remote CLI output (Databricks / ADF).
+"""Parsing of async remote CLI output (Databricks / ADF / BigQuery).
 
 Extractors are hypotheses until validated against real environments
 (spec rule 13). A remote submit is not a completed experiment.
@@ -44,6 +44,41 @@ def parse_databricks_submit(stdout: str) -> SubmitResult:
         return SubmitResult("databricks", None, True, {"raw_present": bool(stdout)})
     metadata = {k: v for k, v in obj.items() if k != "run_id"}
     return SubmitResult("databricks", str(obj["run_id"]), False, metadata)
+
+
+def parse_bigquery_submit(stdout: str) -> SubmitResult:
+    obj = _extract_json(stdout)
+    run_id = None
+    metadata = {}
+    if obj:
+        ref = obj.get("jobReference") or {}
+        run_id = ref.get("jobId") or obj.get("jobId") or obj.get("job_id")
+        metadata = {k: v for k, v in obj.items() if k != "jobReference"}
+        if ref:
+            metadata["jobReference"] = {k: v for k, v in ref.items() if k != "jobId"}
+    if not run_id:
+        match = re.search(r"job[_ ]?id[:= ]+([A-Za-z0-9_.\-]+)", stdout or "", re.I)
+        run_id = match.group(1) if match else None
+    if not run_id:
+        return SubmitResult("bigquery", None, True, {"raw_present": bool(stdout)})
+    return SubmitResult("bigquery", str(run_id), False, metadata)
+
+
+def parse_bigquery_job(stdout: str) -> str:
+    """bq show --job JSON / jobs.get: status.state PENDING|RUNNING|DONE."""
+    obj = _extract_json(stdout)
+    if not obj:
+        return "unknown"
+    job = obj.get("job") if isinstance(obj.get("job"), dict) else obj
+    status = job.get("status") or {}
+    state = str(status.get("state") or "").upper()
+    if state == "PENDING":
+        return "submitted"
+    if state == "RUNNING":
+        return "running"
+    if state == "DONE":
+        return "failed" if status.get("errorResult") or status.get("errors") else "succeeded"
+    return "unknown"
 
 
 def parse_adf_create_run(stdout: str) -> SubmitResult:
@@ -97,6 +132,8 @@ def detect_async_submit(command: str) -> str | None:
         return "databricks"
     if re.search(r"\baz\s+datafactory\s+pipeline\s+create-run\b", text):
         return "adf"
+    if re.search(r"\bbq\s+(query|load|extract|cp)\b", text) and "--nosync" in text:
+        return "bigquery"
     return None
 
 
@@ -140,6 +177,17 @@ def extract_remote_context(command: str, environ: dict | None = None,
                               or cfg.get("adf_pipeline_name")),
         }
         return {k: v for k, v in context.items() if v}
+    if system == "bigquery":
+        context = {
+            "project_id": (_flag_value(argv, "--project_id", "--project")
+                           or env.get("LEDGER_BIGQUERY_PROJECT")
+                           or cfg.get("bigquery_project_id")
+                           or cfg.get("project_id")),
+            "location": (_flag_value(argv, "--location")
+                         or env.get("LEDGER_BIGQUERY_LOCATION")
+                         or cfg.get("bigquery_location")),
+        }
+        return {k: v for k, v in context.items() if v}
     if system == "databricks":
         context = {"profile": _flag_value(argv, "--profile", "-p")
                    or env.get("LEDGER_DATABRICKS_PROFILE")
@@ -159,6 +207,13 @@ def verify_profiles() -> dict:
             '{"state":{"life_cycle_state":"TERMINATED","result_state":"SUCCESS"}}') == "succeeded"),
         ("adf_pipeline_run_success", parse_adf_pipeline_run(
             '{"status":"Succeeded"}') == "succeeded"),
+        ("bigquery_submit", parse_bigquery_submit(
+            '{"jobReference":{"jobId":"j1","projectId":"p"}}').remote_run_id == "j1"),
+        ("bigquery_job_done_error", parse_bigquery_job(
+            '{"status":{"state":"DONE","errorResult":{"reason":"x"}}}') == "failed"),
+        ("bigquery_context", extract_remote_context(
+            "bq query --nosync --project_id=p --location=US 'SELECT 1'") == {
+                "project_id": "p", "location": "US"}),
         ("adf_context", extract_remote_context(
             "az datafactory pipeline create-run --factory-name f "
             "--resource-group rg --name p") == {
@@ -169,4 +224,4 @@ def verify_profiles() -> dict:
             "unvalidated_profiles": True,
             "fixtures": [{"name": n, "ok": bool(ok)} for n, ok in fixtures],
             "note": "Fixture dry-run only; profiles remain unvalidated "
-                    "against real Databricks/ADF environments."}
+                    "against real Databricks/ADF/BigQuery environments."}

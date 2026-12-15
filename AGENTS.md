@@ -89,7 +89,7 @@ Doctor rule:
 16. Kill switch ON means no resume injection and no guard blocking.
 17. Consolidator output creates proposals only. Consolidator output never creates facts.
 18. Consolidator stays disabled until a user configures a consolidator command.
-19. Databricks profile is MiniLake-emulator-validated, cloud-unvalidated. ADF profile remains simulated only.
+19. Databricks profile is MiniLake-emulator-validated, cloud-unvalidated. ADF profile remains simulated only (cloudemu = factory CRUD only). BigQuery profile is goccy-emulator-validated, real-GCP-unvalidated.
 20. Never claim Databricks cloud correctness. Never claim ADF correctness. Read `docs/emulator-testing.md`.
 
 ## 4. Session start procedure

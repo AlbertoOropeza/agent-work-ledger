@@ -17,7 +17,8 @@ from .classifier import classify
 from .normalization import normalize_command, normalize_statement, statements_equivalent
 from .redaction import redact
 from .remote import (detect_async_submit, extract_remote_context,
-                     parse_adf_create_run, parse_databricks_submit)
+                     parse_adf_create_run, parse_bigquery_submit,
+                     parse_databricks_submit)
 
 DEFAULT_USER = "user_local"
 
@@ -965,9 +966,9 @@ class Ledger:
             remote_context = extract_remote_context(command, config=config)
         if remote_system and exit_code in (0, None):
             # Empty/unparseable stdout is still a submit, never completed.
-            submit = (parse_databricks_submit(stdout)
-                      if remote_system == "databricks"
-                      else parse_adf_create_run(stdout))
+            submit = {"databricks": parse_databricks_submit,
+                      "adf": parse_adf_create_run,
+                      "bigquery": parse_bigquery_submit}[remote_system](stdout)
             remote_run_id = submit.remote_run_id
             extraction_failed = 1 if submit.extraction_failed else 0
             remote_state = "submitted" if remote_run_id else "unknown"

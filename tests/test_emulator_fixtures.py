@@ -6,8 +6,9 @@ from unittest import mock
 
 from agent_work_ledger.poller import poll_once
 from agent_work_ledger.core import Ledger
-from agent_work_ledger.remote import (parse_databricks_get_run,
-                                      parse_databricks_submit)
+from agent_work_ledger.remote import (detect_async_submit,
+    parse_bigquery_job, parse_bigquery_submit, parse_databricks_get_run,
+    parse_databricks_submit)
 import tempfile
 
 FIXTURE = Path(__file__).parent / "fixtures" / "minilake-databricks-shapes.json"
@@ -66,6 +67,23 @@ class MiniLakeFixtureTests(unittest.TestCase):
             self.assertEqual(summary["completed"], 1)
             self.assertEqual(captured["env"].get("LEDGER_SHIM_ACTIVE"), "1")
             ledger.close()
+
+    def test_cloudemu_bigquery_shapes(self):
+        data = json.loads((Path(__file__).parent / "fixtures" /
+                           "cloudemu-bigquery-shapes.json").read_text())
+        self.assertEqual(data["cloudemu_adf_factory"]["properties"]
+                         ["provisioningState"], "Succeeded")
+        self.assertIn("sub-resource is not supported",
+                      data["cloudemu_adf_subresource_404"]["error"]["message"])
+        self.assertEqual(parse_bigquery_job(
+            json.dumps(data["goccy_job_done_success"])), "succeeded")
+        self.assertEqual(parse_bigquery_job(
+            json.dumps(data["goccy_job_done_failed"])), "failed")
+        self.assertEqual(parse_bigquery_submit(
+            json.dumps(data["goccy_query_success"])).remote_run_id, "emu-job")
+        self.assertEqual(detect_async_submit(
+            "bq query --nosync --project_id=p 'SELECT 1'"), "bigquery")
+        self.assertIsNone(detect_async_submit("bq query 'SELECT 1'"))
 
 
 if __name__ == "__main__":
