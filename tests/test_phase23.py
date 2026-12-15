@@ -1,4 +1,7 @@
+import hashlib
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -173,6 +176,37 @@ class TestPhase3Guard(Phase23Case):
             "pytest -q test_x.py", task_id=self.task, cwd=self.tmp.name,
             override_token=wrong["token"])
         self.assertEqual(decision["decision"], "block")
+
+    def test_override_tokens_cli_safe_and_dash_token_equals_form(self):
+        # Generated tokens must never start with '-': argparse reads
+        # `--override-token -GSr...` as a missing argument (CI run 6).
+        for _ in range(50):
+            issued = self.ledger.issue_override(
+                "pytest -q test_x.py", task_id=self.task, cwd=self.tmp.name)
+            self.assertTrue(issued["token"].startswith("ovr_"), issued)
+            self.assertFalse(issued["token"].startswith("-"), issued)
+        # Legacy dash-leading tokens still work via the equals form.
+        self.ledger.record_experiment("pytest test_x.py -q", task_id=self.task,
+                                      exit_code=0, cwd=self.tmp.name)
+        issued = self.ledger.issue_override("pytest -q test_x.py",
+                                            task_id=self.task,
+                                            cwd=self.tmp.name)
+        dash_token = "-GSr-legacy-token"
+        with self.ledger.conn:
+            self.ledger.conn.execute(
+                "UPDATE overrides SET token_hash=? WHERE override_id=?",
+                (hashlib.sha256(dash_token.encode()).hexdigest(),
+                 issued["override_id"]))
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+        proc = subprocess.run(
+            [sys.executable, "-m", "agent_work_ledger",
+             "--db", str(self.db), "experiment-check", "pytest -q test_x.py",
+             "--task", self.task, f"--override-token={dash_token}", "--json"],
+            cwd=self.tmp.name, env=env, capture_output=True, text=True,
+            timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["decision"], "allow")
 
     def test_reservation_ttl_expiry_and_heartbeat(self):
         exp = self.ledger.record_experiment("pytest test_x.py -q",

@@ -23,6 +23,12 @@ from .remote import (detect_async_submit, extract_remote_context,
 
 DEFAULT_USER = "user_local"
 
+# Atomic-write budgets: hook/guard maintenance must fail open fast,
+# while exactly-one-winner paths (override consumption, pending claim)
+# may wait out spawn contention. See Ledger._atomic_write.
+FAST_ATOMIC_DEADLINE_SECONDS = 0.25
+LONG_ATOMIC_DEADLINE_SECONDS = 3.0
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -154,7 +160,9 @@ class Ledger:
         message = str(exc).lower()
         return "locked" in message or "busy" in message
 
-    def _atomic_write(self, operation, *, deadline_seconds: float = 3.0):
+    def _atomic_write(self, operation, *,
+                      deadline_seconds: float = LONG_ATOMIC_DEADLINE_SECONDS,
+                      busy_timeout_ms: int | None = None):
         """Run a conditional write under BEGIN IMMEDIATE with bounded retry.
 
         SELECT-then-UPDATE in a deferred WAL transaction can fail with
@@ -162,16 +170,23 @@ class Ledger:
         busy_timeout does not retry that upgrade. Taking the reserved
         lock before reading preserves exactly-one-winner semantics;
         jittered retry only absorbs lock waits, never replays a commit.
+
+        Callers pick the budget: hook/guard paths pass the fast deadline
+        so a locked DB fails open quickly; exactly-one-winner paths keep
+        the long deadline. busy_timeout is capped well under the
+        deadline on fast paths so a single BEGIN IMMEDIATE cannot
+        overshoot the budget by a full second.
         """
         if self.conn.in_transaction:
             return operation()  # caller owns the transaction
+        if busy_timeout_ms is None:
+            busy_timeout_ms = (1000 if deadline_seconds >= 1.0
+                               else max(10, int(deadline_seconds * 200)))
         deadline = time.monotonic() + deadline_seconds
         delay = 0.005
         while True:
             try:
-                # Atomic paths may wait longer than the 250 ms fail-open
-                # default used by ordinary hook reads/writes.
-                self.conn.execute("PRAGMA busy_timeout=1000")
+                self.conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
                 self.conn.execute("BEGIN IMMEDIATE")
                 try:
                     result = operation()
@@ -439,7 +454,8 @@ class Ledger:
                   user_id: str = DEFAULT_USER, session_id: str | None = None,
                   root_session_id: str | None = None,
                   agent_actor_id: str = "system",
-                  payload: dict | None = None) -> str:
+                  payload: dict | None = None,
+                  deadline_seconds: float = LONG_ATOMIC_DEADLINE_SECONDS) -> str:
         event_id = new_id("evt")
         clean = redact(str(text))[:20000]
         payload_json = redact(json.dumps(payload, default=str))[:20000] if payload else None
@@ -458,7 +474,8 @@ class Ledger:
                     "UPDATE tasks SET updated_at=? WHERE task_id=?",
                     (now_iso(), task_id))
             return event_id
-        return self._atomic_write(insert_event)
+        return self._atomic_write(insert_event,
+                                  deadline_seconds=deadline_seconds)
 
     def recent_events(self, task_id: str | None = None, limit: int = 20,
                       event_types: list[str] | None = None) -> list[dict]:
@@ -1137,7 +1154,10 @@ class Ledger:
         params.append(max(1, min(limit, 200)))
         return [dict(r) for r in self.conn.execute(query, params)]
 
-    def expire_reservations(self) -> int:
+    def expire_reservations(
+            self, deadline_seconds: float = FAST_ATOMIC_DEADLINE_SECONDS) -> int:
+        # Guard maintenance: fast budget, a locked DB must not stall
+        # the hook; expiry simply retries on the next check.
         ts = now_iso()
         # Read first: the common no-expired-reservations path must not
         # take a write lock on every guard check under contention.
@@ -1154,7 +1174,7 @@ class Ledger:
                 " WHERE status='in_flight' AND expires_at IS NOT NULL"
                 " AND expires_at<?", (ts,))
             return cur.rowcount
-        return self._atomic_write(expire)
+        return self._atomic_write(expire, deadline_seconds=deadline_seconds)
 
     def heartbeat_experiment(self, experiment_id: str,
                              ttl_seconds: int = 1800) -> dict | None:
@@ -1174,7 +1194,10 @@ class Ledger:
                        ttl_seconds: int = 900) -> dict:
         """Issue a one-time override bound to identity+task. CLI enforces TTY."""
         norm = self._normalize(command, cwd)
-        token = secrets.token_urlsafe(18)
+        # Prefix guarantees the token never starts with '-': a bare
+        # token_urlsafe value can, and argparse then reads
+        # `--override-token -GSr...` as a missing argument.
+        token = "ovr_" + secrets.token_urlsafe(18)
         override_id = new_id("ovr")
         ts = datetime.now(timezone.utc)
         with self.conn:
@@ -1193,7 +1216,10 @@ class Ledger:
                 "usage": f"LEDGER_OVERRIDE={token} <command>"}
 
     def _consume_override(self, token: str | None, identity_hash: str,
-                          task_id: str | None) -> bool:
+                          task_id: str | None,
+                          deadline_seconds: float = LONG_ATOMIC_DEADLINE_SECONDS
+                          ) -> bool:
+        # Exactly-one-winner: long budget survives spawn contention.
         if not token:
             return False
         token_hash = hashlib.sha256(token.encode()).hexdigest()
@@ -1209,14 +1235,22 @@ class Ledger:
                 "UPDATE overrides SET used_at=? WHERE override_id=?"
                 " AND used_at IS NULL", (now_iso(), row[0]))
             return cur.rowcount == 1
-        return self._atomic_write(consume)
+        return self._atomic_write(consume, deadline_seconds=deadline_seconds)
 
     def check_experiment(self, command: str, task_id: str | None = None,
                          user_id: str = DEFAULT_USER,
                          root_session_id: str | None = None,
                          cwd: str | None = None,
-                         override_token: str | None = None) -> dict:
-        """Guard decision: allow | warn | block. Unknown means unknown."""
+                         override_token: str | None = None,
+                         guard_deadline_seconds: float = FAST_ATOMIC_DEADLINE_SECONDS,
+                         override_deadline_seconds: float = LONG_ATOMIC_DEADLINE_SECONDS
+                         ) -> dict:
+        """Guard decision: allow | warn | block. Unknown means unknown.
+
+        Guard maintenance (reservation expiry, audit event) uses the
+        fast budget so a locked DB fails open quickly; override
+        consumption is exactly-one-winner and keeps the long budget.
+        """
         started = time.perf_counter()
         # Extract LEDGER_OVERRIDE=<token> if embedded in the command.
         if override_token is None:
@@ -1233,7 +1267,7 @@ class Ledger:
         if norm.confidence == "unknown":
             return finish({**base, "decision": "allow",
                     "reason": "unknown identity; not claiming new or already done"})
-        self.expire_reservations()
+        self.expire_reservations(deadline_seconds=guard_deadline_seconds)
         priors = [dict(r) for r in self.conn.execute(
             "SELECT * FROM experiments WHERE identity_hash=?"
             " ORDER BY started_at DESC", (norm.identity_hash,))]
@@ -1283,11 +1317,22 @@ class Ledger:
             decision = {**base, "decision": "allow",
                 "reason": f"prior experiment status {prior['status']}"}
         if decision["decision"] == "block" and override_token:
-            if self._consume_override(override_token, norm.identity_hash, task_id):
-                self.add_event("guard_override",
-                               f"Override consumed for {command}",
-                               task_id=task_id, user_id=user_id,
-                               root_session_id=root_session_id)
+            if self._consume_override(
+                    override_token, norm.identity_hash, task_id,
+                    deadline_seconds=override_deadline_seconds):
+                try:
+                    self.add_event(
+                        "guard_override",
+                        f"Override consumed for {command}",
+                        task_id=task_id, user_id=user_id,
+                        root_session_id=root_session_id,
+                        deadline_seconds=guard_deadline_seconds)
+                except sqlite3.OperationalError as exc:
+                    if not self._is_sqlite_locked(exc):
+                        raise
+                    # Token already consumed exactly once; a locked DB
+                    # must not turn that into a spurious block.
+                    pass
                 return finish({**decision, "decision": "allow",
                                "reason": "one-time user override consumed",
                                "override_consumed": True})
@@ -1312,8 +1357,13 @@ class Ledger:
                  (ts + timedelta(seconds=ttl_seconds)).isoformat()))
         return pending_id
 
-    def claim_pending(self, identity_hash: str, claimed_by: str) -> dict | None:
-        """Atomically claim the oldest unclaimed, unexpired pending record."""
+    def claim_pending(self, identity_hash: str, claimed_by: str,
+                      deadline_seconds: float = LONG_ATOMIC_DEADLINE_SECONDS
+                      ) -> dict | None:
+        """Atomically claim the oldest unclaimed, unexpired pending record.
+
+        Exactly-one-winner: long budget survives spawn contention.
+        """
         def claim() -> dict | None:
             ts = now_iso()
             row = self.conn.execute(
@@ -1332,7 +1382,7 @@ class Ledger:
                 "SELECT * FROM session_pending_experiment WHERE pending_id=?",
                 (row[0],)).fetchone()
             return dict(claimed) if claimed else None
-        return self._atomic_write(claim)
+        return self._atomic_write(claim, deadline_seconds=deadline_seconds)
 
     def metrics(self) -> dict:
         def count(sql, params=()):

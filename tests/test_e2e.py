@@ -86,11 +86,13 @@ class TestEndToEnd(unittest.TestCase):
             if '"token"' in line:
                 token = line.split('"')[3]
         self.assertIsNotNone(token, output)
+        # Equals form: robust even for legacy tokens starting with '-',
+        # which argparse would otherwise read as a missing argument.
         r = run_cli(["experiment-check", cmd, "--task", task_id,
-                     "--override-token", token, "--json"], proj, env)
+                     f"--override-token={token}", "--json"], proj, env)
         self.assertEqual(parse_json(self, r, "cli")["decision"], "allow")
         r = run_cli(["experiment-check", cmd, "--task", task_id,
-                     "--override-token", token, "--json"], proj, env)
+                     f"--override-token={token}", "--json"], proj, env)
         self.assertEqual(parse_json(self, r, "cli")["decision"], "block")
 
     def test_full_lifecycle(self):

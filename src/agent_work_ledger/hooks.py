@@ -9,13 +9,20 @@ import os
 import re
 import time
 
-from .core import DEFAULT_USER, Ledger
+from .core import DEFAULT_USER, FAST_ATOMIC_DEADLINE_SECONDS, Ledger
 from .resume import build_reduced_index, build_resume_pack, build_task_index
 
 _MARKER = re.compile(r"^/(decision|reject|correction|next)\s+(.+)$", re.M)
 _CORRECTION_HINTS = re.compile(
     r"(?i)\b(no,|not that|that'?s wrong|incorrect|actually,|"
     r"no es|eso no|incorrecto|en realidad)\b")
+
+
+def _add_event(ledger: Ledger, *args, **kwargs) -> str:
+    """Hook event writes use the fast atomic budget: a locked DB must
+    fail open quickly, never stall the agent for seconds."""
+    kwargs.setdefault("deadline_seconds", FAST_ATOMIC_DEADLINE_SECONDS)
+    return ledger.add_event(*args, **kwargs)
 
 
 def _context(text: str) -> dict:
@@ -28,7 +35,7 @@ def handle_hook(payload: dict, ledger: Ledger) -> dict:
         return _handle(payload, ledger)
     except Exception as exc:  # fail open, always
         try:
-            ledger.add_event("degraded_coverage",
+            _add_event(ledger, "degraded_coverage",
                              f"Hook handler error, failing open: {exc!r}")
         except Exception:
             pass
@@ -76,7 +83,7 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         task_id = None
 
     if event == "SessionStart":
-        ledger.add_event("session_start", f"Session {session_id} started "
+        _add_event(ledger, "session_start", f"Session {session_id} started "
                          f"({payload.get('source', 'startup')})",
                          task_id=task_id, session_id=session_id)
         if kill:
@@ -92,7 +99,7 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         if not isinstance(prompt, str):
             prompt = str(prompt)
         prompt = prompt[:50000]
-        event_id = ledger.add_event("user_prompt", prompt, task_id=task_id,
+        event_id = _add_event(ledger, "user_prompt", prompt, task_id=task_id,
                                     session_id=session_id,
                                     agent_actor_id="human")
         for marker, text in _MARKER.findall(prompt):
@@ -112,7 +119,7 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
             elif marker == "next":
                 ledger.set_next_action(task_id, text)
             elif marker == "correction":
-                ledger.add_event("correction_confirmed", text, task_id=task_id,
+                _add_event(ledger, "correction_confirmed", text, task_id=task_id,
                                  session_id=session_id, agent_actor_id="human")
         if not _MARKER.search(prompt) and _CORRECTION_HINTS.search(prompt):
             ledger.add_correction_candidate(prompt[:500], task_id=task_id,
@@ -130,7 +137,7 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
             command = ""
         if kill or tool_name != "Bash" or not command:
             if ledger.observe_only and command:
-                ledger.add_event("tool_call_observed", command,
+                _add_event(ledger, "tool_call_observed", command,
                                  task_id=task_id, session_id=session_id)
             return {}
         # Fail-open timeout simulation/budget: a slow guard must not break work.
@@ -145,17 +152,18 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         budget_ms = float(ledger.get_setting("guard_budget_ms", "150") or 150)
         started = time.perf_counter()
         decision = ledger.check_experiment(
-            command, task_id=task_id, root_session_id=family_root, cwd=cwd)
+            command, task_id=task_id, root_session_id=family_root, cwd=cwd,
+            guard_deadline_seconds=FAST_ATOMIC_DEADLINE_SECONDS)
         elapsed_ms = (time.perf_counter() - started) * 1000 + delay_ms
         if elapsed_ms > budget_ms:
-            ledger.add_event(
+            _add_event(ledger,
                 "degraded_coverage",
                 f"Guard exceeded {budget_ms:.0f}ms budget "
                 f"({elapsed_ms:.0f}ms); failing open for: {command}",
                 task_id=task_id, session_id=session_id)
             return {}
         if decision["decision"] == "block":
-            ledger.add_event("guard_block",
+            _add_event(ledger, "guard_block",
                              f"Blocked duplicate: {command} ({decision['reason']})",
                              task_id=task_id, session_id=session_id)
             return {"hookSpecificOutput": {
@@ -175,7 +183,7 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                               session_id=session_id, root_session_id=family_root)
         _transition_linked_claims(ledger, command, experiment)
         if decision["decision"] == "warn":
-            ledger.add_event("guard_warn",
+            _add_event(ledger, "guard_warn",
                              f"Probable duplicate: {command} ({decision['reason']})",
                              task_id=task_id, session_id=session_id)
             return {"hookSpecificOutput": {
@@ -213,21 +221,21 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                 root_session_id=family_root, cwd=cwd,
                 exit_code=exit_code, stdout=stdout,
                 stderr=str(payload.get("error") or ""))
-            ledger.add_event(
+            _add_event(ledger,
                 "tool_result",
                 f"{tool_input['command']} -> {experiment['status']} "
                 f"({experiment['outcome_class'] or experiment['remote_state'] or ''})",
                 task_id=task_id, session_id=session_id)
         elif tool_name in ("Edit", "Write"):
             ledger.refresh_claim_staleness(task_id=task_id)
-            ledger.add_event("file_edit",
+            _add_event(ledger, "file_edit",
                              f"{tool_name} {tool_input.get('file_path', '')}",
                              task_id=task_id, session_id=session_id)
         return {}
 
     if event == "PreCompact":
         task = ledger.get_task(task_id) or {}
-        ledger.add_event(
+        _add_event(ledger,
             "compaction_checkpoint",
             f"PreCompact ({payload.get('trigger', 'auto')}); "
             f"next_action={task.get('next_action') or '(none)'}; "
@@ -241,11 +249,11 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         return _context(build_reduced_index(ledger, task_id))
 
     if event == "SessionEnd":
-        ledger.add_event("session_end", f"Session {session_id} ended",
+        _add_event(ledger, "session_end", f"Session {session_id} ended",
                          task_id=task_id, session_id=session_id)
         return {}
 
-    ledger.add_event("hook_event", f"{event}: {str(payload)[:500]}",
+    _add_event(ledger, "hook_event", f"{event}: {str(payload)[:500]}",
                      task_id=task_id, session_id=session_id)
     return {}
 

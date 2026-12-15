@@ -231,7 +231,11 @@ class TestConcurrency(Base):
             other.close()
         except Exception:
             pass  # CLI hook layer converts this to {} (fail open)
-        self.assertLess(time.time() - start, 4.0)
+        # Fast atomic budget: hook/guard writes must not inherit the
+        # 3 s exactly-one-winner retry (CI run 6 macOS took 4.116 s).
+        # Locally ~0.55 s; 2 s leaves CI headroom while catching that
+        # regression class.
+        self.assertLess(time.time() - start, 2.0)
         self.ledger.conn.rollback()
 
 
