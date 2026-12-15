@@ -24,21 +24,26 @@ SRC = ROOT / "src"
 
 
 def parse_json(case, proc, label):
+    cmd = getattr(proc, "ledger_command", label)
     case.assertTrue(
         proc.stdout.strip(),
-        f"{label}: empty stdout rc={proc.returncode} stderr={proc.stderr!r}")
+        f"{label}: empty stdout command={cmd!r} rc={proc.returncode} "
+        f"stderr={proc.stderr!r}")
     try:
         return json.loads(proc.stdout)
     except json.JSONDecodeError:
-        case.fail(f"{label}: invalid JSON rc={proc.returncode} "
-                  f"stdout={proc.stdout!r} stderr={proc.stderr!r}")
+        case.fail(f"{label}: invalid JSON command={cmd!r} "
+                  f"rc={proc.returncode} stdout={proc.stdout!r} "
+                  f"stderr={proc.stderr!r}")
 
 
 def run_cli(args, cwd, env, input_text=None):
-    return subprocess.run(
+    proc = subprocess.run(
         [sys.executable, "-m", "agent_work_ledger"] + args,
         cwd=cwd, env=env, input=input_text, capture_output=True, text=True,
         timeout=30)
+    proc.ledger_command = "ledger " + " ".join(args)
+    return proc
 
 
 def run_pty(args, cwd, env, answer):
@@ -83,10 +88,10 @@ class TestEndToEnd(unittest.TestCase):
         self.assertIsNotNone(token, output)
         r = run_cli(["experiment-check", cmd, "--task", task_id,
                      "--override-token", token, "--json"], proj, env)
-        self.assertEqual(json.loads(r.stdout)["decision"], "allow")
+        self.assertEqual(parse_json(self, r, "cli")["decision"], "allow")
         r = run_cli(["experiment-check", cmd, "--task", task_id,
                      "--override-token", token, "--json"], proj, env)
-        self.assertEqual(json.loads(r.stdout)["decision"], "block")
+        self.assertEqual(parse_json(self, r, "cli")["decision"], "block")
 
     def test_full_lifecycle(self):
         tmp = tempfile.mkdtemp()
@@ -108,10 +113,10 @@ class TestEndToEnd(unittest.TestCase):
         r = run_cli(["init"], proj, env)
         self.assertEqual(r.returncode, 0, r.stderr)
         r = run_cli(["doctor", "--json"], proj, env)
-        self.assertTrue(json.loads(r.stdout)["ok"], r.stdout)
+        self.assertTrue(parse_json(self, r, "cli")["ok"], r.stdout)
         r = run_cli(["task-create", "Fix batch planner",
                      "--next", "Run late-partition test"], proj, env)
-        task_id = json.loads(r.stdout)["task_id"]
+        task_id = parse_json(self, r, "cli")["task_id"]
         r = run_cli(["sync-config", "--task", task_id], proj, env)
         self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -120,7 +125,7 @@ class TestEndToEnd(unittest.TestCase):
             payload.setdefault("task_id", task_id)
             r = run_cli(["hook"], proj, env, json.dumps(payload))
             self.assertEqual(r.returncode, 0, r.stderr)
-            return json.loads(r.stdout or "{}")
+            return parse_json(self, r, "hook")
 
         # session 1
         out = hook({"hook_event_name": "SessionStart", "session_id": "s1"})
@@ -154,7 +159,20 @@ class TestEndToEnd(unittest.TestCase):
                             "task_id": task_id}}}),
         ]) + "\n"
         r = run_cli(["mcp"], proj, env, mcp_in)
-        lines = [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = []
+        for line in r.stdout.splitlines():
+            if not line.strip():
+                continue
+            try:
+                lines.append(json.loads(line))
+            except json.JSONDecodeError:
+                self.fail(f"mcp: invalid JSON line command={r.ledger_command!r} "
+                          f"rc={r.returncode} stdout={r.stdout!r} "
+                          f"stderr={r.stderr!r}")
+        self.assertEqual(len(lines), 2,
+                         f"mcp: expected 2 responses rc={r.returncode} "
+                         f"stdout={r.stdout!r} stderr={r.stderr!r}")
         tools = [t["name"] for t in lines[0]["result"]["tools"]]
         self.assertNotIn("ledger_confirm_claim", tools)
         claim_id = lines[1]["result"]["structuredContent"]["claim_id"]
@@ -170,7 +188,7 @@ class TestEndToEnd(unittest.TestCase):
             rc, output = run_pty(["confirm-claim", claim_id], proj, env, answer)
             self.assertEqual(rc, 0, output)
             r = run_cli(["claim-list", "--task", task_id, "--json"], proj, env)
-            claims = json.loads(r.stdout)
+            claims = parse_json(self, r, "cli")
             confirmed = [c for c in claims if c["claim_id"] == claim_id][0]
             self.assertEqual(confirmed["evidence_level"], "user_assertion")
 
@@ -214,10 +232,10 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("999", proc.stdout)
         r = run_cli(["poller", "run-once", "--json"], proj, env)
-        self.assertEqual(json.loads(r.stdout)["still_running"], 1, r.stdout)
+        self.assertEqual(parse_json(self, r, "cli")["still_running"], 1, r.stdout)
         state.write_text("SUCCESS")
         r = run_cli(["poller", "run-once", "--json"], proj, env)
-        self.assertEqual(json.loads(r.stdout)["completed"], 1, r.stdout)
+        self.assertEqual(parse_json(self, r, "cli")["completed"], 1, r.stdout)
 
         # compaction + session 2 resume
         hook({"hook_event_name": "PreCompact", "session_id": "s1"})
@@ -231,13 +249,23 @@ class TestEndToEnd(unittest.TestCase):
 
         # search, kill switch, retention, status JSON, writer
         r = run_cli(["search", "watermark", "--json"], proj, env)
-        self.assertTrue(json.loads(r.stdout))
+        self.assertTrue(parse_json(self, r, "cli"))
         r = run_cli(["writer", "start", "--json"], proj, env)
         started = parse_json(self, r, "writer start")
         self.assertTrue(started["running"], started)
         try:
-            r = run_cli(["writer", "status", "--json"], proj, env)
-            self.assertTrue(parse_json(self, r, "writer status")["running"])
+            # Status is an idempotent read: bounded retry absorbs daemon
+            # startup scheduling jitter without masking a dead writer.
+            import time as _time
+            deadline = _time.time() + 5
+            while True:
+                r = run_cli(["writer", "status", "--json"], proj, env)
+                if parse_json(self, r, "writer status")["running"]:
+                    break
+                if _time.time() >= deadline:
+                    self.fail(f"writer status never running: {r.stdout!r} "
+                              f"stderr={r.stderr!r}")
+                _time.sleep(0.1)
         finally:
             r = run_cli(["writer", "stop", "--json"], proj, env)
             self.assertTrue(parse_json(self, r, "writer stop")["stopped"])
@@ -248,18 +276,40 @@ class TestEndToEnd(unittest.TestCase):
         r = run_cli(["retention-run", "--days", "90"], proj, env)
         self.assertEqual(r.returncode, 0, r.stderr)
         r = run_cli(["resume", "--task", task_id, "--json"], proj, env)
-        self.assertIn("resume_pack", json.loads(r.stdout))
+        self.assertIn("resume_pack", parse_json(self, r, "cli"))
         r = run_cli(["status", "--json"], proj, env)
-        status = json.loads(r.stdout)
+        status = parse_json(self, r, "cli")
         self.assertGreater(status["counts"]["experiments"], 0)
         self.assertGreaterEqual(status["metrics"]["guard_block"], 1)
         # consolidator disabled by default
         r = run_cli(["consolidate", "--task", task_id, "--json"], proj, env)
-        self.assertFalse(json.loads(r.stdout)["enabled"])
+        self.assertFalse(parse_json(self, r, "cli")["enabled"])
         r = run_cli(["consolidate", "status", "--json"], proj, env)
-        self.assertFalse(json.loads(r.stdout)["enabled"])
-        self.assertIn("why_disabled_by_default", json.loads(r.stdout))
+        self.assertFalse(parse_json(self, r, "cli")["enabled"])
+        self.assertIn("why_disabled_by_default", parse_json(self, r, "cli"))
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJsonErrorContract(unittest.TestCase):
+    def test_internal_error_still_emits_json(self):
+        # An unexpected exception must not leave --json stdout empty
+        # (the flaky e2e JSONDecodeError symptom).
+        import contextlib
+        import io
+        from unittest import mock
+        sys.path.insert(0, str(SRC))
+        from agent_work_ledger import cli
+        tmp = tempfile.mkdtemp()
+        out = io.StringIO()
+        with mock.patch.object(cli, "_dispatch",
+                               side_effect=RuntimeError("kaboom")):
+            with contextlib.redirect_stdout(out):
+                rc = cli.main(["--db", str(Path(tmp) / "l.db"),
+                               "status", "--json"])
+        self.assertEqual(rc, 2)
+        payload = json.loads(out.getvalue())
+        self.assertFalse(payload["ok"])
+        self.assertIn("kaboom", payload["error"])

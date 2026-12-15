@@ -429,8 +429,9 @@ def start_writer(db_path, socket_path=None, transport=None,
             status = writer_status(db_path, endpoint, chosen, platform_name)
             if status["running"]:
                 return {**status, "started": True, "pid": proc.pid}
-            if status.get("busy") and proc.poll() is None:
-                return {**status, "started": True, "pid": proc.pid}
+            # busy while our child is alive is startup jitter (socket
+            # bound, worker still opening the DB): keep polling until
+            # the deadline rather than reporting started-but-not-running.
             if proc.poll() is not None:
                 last_error = (f"writer exited with code {proc.returncode} "
                               f"on attempt {attempt + 1}")
@@ -438,6 +439,12 @@ def start_writer(db_path, socket_path=None, transport=None,
             time.sleep(0.1)
         else:
             last_error = "writer did not answer ping within 10s"
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
     return {"running": False, **base, "started": False,
             "error": last_error + "; direct SQLite fallback applies",
             "log": str(_writer_log_path(db_path)),
@@ -445,23 +452,50 @@ def start_writer(db_path, socket_path=None, transport=None,
 
 def stop_writer(db_path, socket_path=None, transport=None,
                 platform_name=None) -> dict:
+    """Stop the writer and only report stopped once it is gone.
+
+    Reporting stopped while the daemon still holds the DB lets the next
+    CLI write race it against the 250ms busy timeout (observed as flaky
+    empty-stdout JSON failures in e2e). A shutdown error is therefore
+    not proof of death: re-probe, and only unlink an endpoint the probe
+    calls stale.
+    """
     chosen, endpoint = _resolve_endpoint(db_path, socket_path, transport,
                                          platform_name)
     if not endpoint.exists():
         return {"running": False, "stopped": False, "transport": chosen}
-    if _probe_endpoint(endpoint, chosen) == "busy":
+    state = _probe_endpoint(endpoint, chosen)
+    if state == "busy":
         return {"running": False, "stopped": False, "busy": True,
                 "transport": chosen,
                 "error": "endpoint is busy; not removing it"}
-    try:
-        WriterClient(endpoint, timeout=2.0,
-                     transport=chosen).call("shutdown", priority="guard")
-    except (OSError, ConnectionError, RuntimeError, ValueError, KeyError):
+    if state == "stale":
         endpoint.unlink(missing_ok=True)
         return {"running": False, "stopped": True, "stale_removed": True,
                 "transport": chosen}
-    for _ in range(30):
+    try:
+        WriterClient(endpoint, timeout=2.0,
+                     transport=chosen).call("shutdown", priority="guard")
+    except (OSError, ConnectionError, RuntimeError, ValueError, KeyError) as exc:
+        # Shutdown may still be in flight; wait briefly, then re-probe.
+        for _ in range(30):
+            if not endpoint.exists():
+                return {"running": False, "stopped": True,
+                        "transport": chosen}
+            time.sleep(0.1)
+        if _probe_endpoint(endpoint, chosen) == "stale":
+            endpoint.unlink(missing_ok=True)
+            return {"running": False, "stopped": True,
+                    "stale_removed": True, "transport": chosen}
+        return {"running": True, "stopped": False, "transport": chosen,
+                "error": f"shutdown failed and writer still answers: {exc}"}
+    for _ in range(50):
         if not endpoint.exists():
-            break
+            return {"running": False, "stopped": True, "transport": chosen}
         time.sleep(0.1)
-    return {"running": False, "stopped": True, "transport": chosen}
+    if _probe_endpoint(endpoint, chosen) == "stale":
+        endpoint.unlink(missing_ok=True)
+        return {"running": False, "stopped": True, "stale_removed": True,
+                "transport": chosen}
+    return {"running": True, "stopped": False, "transport": chosen,
+            "error": "writer acknowledged shutdown but endpoint remains"}

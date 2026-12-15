@@ -399,3 +399,37 @@ class TestLongUnixSocketPath(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStopWriterHonesty(unittest.TestCase):
+    """stop must not report stopped while the daemon may still hold the DB."""
+
+    def _endpoint(self, tmp):
+        endpoint = Path(tmp) / "writer.sock"
+        endpoint.write_text("x")
+        return endpoint
+
+    def test_shutdown_error_but_writer_alive_is_not_stopped(self):
+        tmp = tempfile.mkdtemp()
+        endpoint = self._endpoint(tmp)
+        with mock.patch.object(writer_module, "_probe_endpoint",
+                               return_value="running"), \
+             mock.patch.object(writer_module.WriterClient, "call",
+                               side_effect=RuntimeError("boom")), \
+             mock.patch.object(writer_module.time, "sleep", lambda *_: None):
+            result = stop_writer(str(Path(tmp) / "l.db"),
+                                 socket_path=str(endpoint),
+                                 transport="unix")
+        self.assertFalse(result["stopped"], result)
+        self.assertTrue(endpoint.exists())
+
+    def test_stale_endpoint_removed_without_shutdown(self):
+        tmp = tempfile.mkdtemp()
+        endpoint = self._endpoint(tmp)
+        with mock.patch.object(writer_module, "_probe_endpoint",
+                               return_value="stale"):
+            result = stop_writer(str(Path(tmp) / "l.db"),
+                                 socket_path=str(endpoint),
+                                 transport="unix")
+        self.assertTrue(result["stopped"], result)
+        self.assertFalse(endpoint.exists())

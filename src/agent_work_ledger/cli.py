@@ -28,10 +28,12 @@ from . import __version__
 
 
 def _print(obj) -> None:
+    # Flush: JSON consumers must never see empty stdout because a
+    # buffered print was lost to an abrupt exit.
     if isinstance(obj, str):
-        print(obj)
+        print(obj, flush=True)
     else:
-        print(json.dumps(obj, indent=2, default=str))
+        print(json.dumps(obj, indent=2, default=str), flush=True)
 
 
 def _interactive_confirm(ledger: Ledger, kind: str, item_id: str,
@@ -396,6 +398,9 @@ def main(argv: list[str] | None = None) -> int:
         except (sqlite3.DatabaseError, OSError) as exc:
             report_error(exc)
             return 2
+        except Exception as exc:  # keep --json stdout parseable
+            report_error(exc, prefix="internal error: ")
+            return 2
     dry_run = bool(getattr(args, "dry_run", False)) and args.command in (
         "setup", "import", "doctor")
     try:
@@ -408,6 +413,9 @@ def main(argv: list[str] | None = None) -> int:
     except (sqlite3.DatabaseError, OSError) as exc:
         report_error(exc, prefix="cannot open ledger DB: ")
         return 2
+    except Exception as exc:  # keep --json stdout parseable
+        report_error(exc, prefix="internal error: ")
+        return 2
     try:
         return _dispatch(args, ledger)
     except (KeyError, ValueError) as exc:
@@ -415,6 +423,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except (sqlite3.DatabaseError, OSError) as exc:
         report_error(exc)
+        return 2
+    except Exception as exc:  # keep --json stdout parseable
+        report_error(exc, prefix="internal error: ")
         return 2
     finally:
         ledger.close()
