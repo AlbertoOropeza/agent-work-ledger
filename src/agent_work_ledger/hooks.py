@@ -1,0 +1,191 @@
+"""Claude Code hook handler.
+
+Fail-open is the most important property: a broken guard must not break work.
+Any internal error allows execution and records degraded coverage when possible.
+"""
+from __future__ import annotations
+
+import re
+
+from .core import DEFAULT_USER, Ledger
+from .resume import build_resume_pack
+
+_MARKER = re.compile(r"^/(decision|reject|correction|next)\s+(.+)$", re.M)
+_CORRECTION_HINTS = re.compile(
+    r"(?i)\b(no,|not that|that'?s wrong|incorrect|actually,|"
+    r"no es|eso no|incorrecto|en realidad)\b")
+
+
+def _context(text: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                   "additionalContext": text}}
+
+
+def handle_hook(payload: dict, ledger: Ledger) -> dict:
+    try:
+        return _handle(payload, ledger)
+    except Exception as exc:  # fail open, always
+        try:
+            ledger.add_event("degraded_coverage",
+                             f"Hook handler error, failing open: {exc!r}")
+        except Exception:
+            pass
+        return {}
+
+
+def _handle(payload: dict, ledger: Ledger) -> dict:
+    event = payload.get("hook_event_name") or payload.get("hookEventName") or ""
+    session_id = payload.get("session_id") or "session_unknown"
+    cwd = payload.get("cwd")
+    task_id = ledger.resolve_task(payload.get("task_id"), cwd=cwd)
+    ledger.ensure_session(session_id, task_id=task_id,
+                          parent_session_id=payload.get("parent_session_id"),
+                          root_session_id=payload.get("root_session_id"))
+    kill = ledger.kill_switch_on
+
+    if event == "SessionStart":
+        ledger.add_event("session_start", f"Session {session_id} started "
+                         f"({payload.get('source', 'startup')})",
+                         task_id=task_id, session_id=session_id)
+        if kill:
+            return {}
+        return _context(build_resume_pack(ledger, task_id))
+
+    if event == "UserPromptSubmit":
+        prompt = payload.get("prompt") or payload.get("user_input") or ""
+        event_id = ledger.add_event("user_prompt", prompt, task_id=task_id,
+                                    session_id=session_id,
+                                    agent_actor_id="human")
+        for marker, text in _MARKER.findall(prompt):
+            text = text.strip()
+            if marker == "decision":
+                ledger.create_claim(text, task_id=task_id, origin_type="marker",
+                                    status="proposed",
+                                    evidence_level="user_assertion",
+                                    staleness_policy="manual",
+                                    agent_actor_id="human")
+            elif marker == "reject":
+                ledger.create_claim(text, task_id=task_id, origin_type="marker",
+                                    status="rejected",
+                                    evidence_level="user_assertion",
+                                    staleness_policy="manual",
+                                    agent_actor_id="human")
+            elif marker == "next":
+                ledger.set_next_action(task_id, text)
+            elif marker == "correction":
+                ledger.add_event("correction_confirmed", text, task_id=task_id,
+                                 session_id=session_id, agent_actor_id="human")
+        if not _MARKER.search(prompt) and _CORRECTION_HINTS.search(prompt):
+            ledger.add_correction_candidate(prompt[:500], task_id=task_id,
+                                            session_id=session_id,
+                                            source_event_id=event_id)
+        return {}
+
+    if event == "PreToolUse":
+        tool_name = payload.get("tool_name") or ""
+        tool_input = payload.get("tool_input") or {}
+        command = tool_input.get("command") or ""
+        if kill or tool_name != "Bash" or not command:
+            if ledger.observe_only and command:
+                ledger.add_event("tool_call_observed", command,
+                                 task_id=task_id, session_id=session_id)
+            return {}
+        decision = ledger.check_experiment(
+            command, task_id=task_id, root_session_id=session_id, cwd=cwd)
+        if decision["decision"] == "block":
+            ledger.add_event("guard_block",
+                             f"Blocked duplicate: {command} ({decision['reason']})",
+                             task_id=task_id, session_id=session_id)
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": (
+                    f"Agent Work Ledger: {decision['reason']}. "
+                    f"Prior experiment: {decision.get('prior_experiment_id')}. "
+                    "Change the experiment or ask the user for an override."),
+            }}
+        # Allowed: create reservation + pending coordination record.
+        experiment = ledger.record_experiment(
+            command, task_id=task_id, session_id=session_id,
+            root_session_id=session_id, cwd=cwd, status="in_flight")
+        ledger.create_pending(experiment["experiment_id"],
+                              experiment["identity_hash"], task_id=task_id,
+                              session_id=session_id, root_session_id=session_id)
+        _transition_linked_claims(ledger, command, experiment)
+        if decision["decision"] == "warn":
+            ledger.add_event("guard_warn",
+                             f"Probable duplicate: {command} ({decision['reason']})",
+                             task_id=task_id, session_id=session_id)
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "additionalContext": f"Agent Work Ledger warning: {decision['reason']}",
+            }}
+        return {}
+
+    if event in ("PostToolUse", "PostToolUseFailure"):
+        tool_name = payload.get("tool_name") or ""
+        tool_input = payload.get("tool_input") or {}
+        tool_response = payload.get("tool_response") or payload.get("tool_output") or {}
+        if isinstance(tool_response, str):
+            stdout, exit_code = tool_response, None
+        else:
+            stdout = str(tool_response.get("stdout") or tool_response.get("output") or "")
+            exit_code = tool_response.get("exit_code", tool_response.get("exitCode"))
+        if event == "PostToolUseFailure" and exit_code is None:
+            exit_code = 1
+        if tool_name == "Bash" and tool_input.get("command"):
+            if kill and not ledger.observe_only:
+                return {}
+            experiment = ledger.record_experiment(
+                tool_input["command"], task_id=task_id, session_id=session_id,
+                root_session_id=session_id, cwd=cwd,
+                exit_code=exit_code, stdout=stdout,
+                stderr=str(payload.get("error") or ""))
+            ledger.add_event(
+                "tool_result",
+                f"{tool_input['command']} -> {experiment['status']} "
+                f"({experiment['outcome_class'] or experiment['remote_state'] or ''})",
+                task_id=task_id, session_id=session_id)
+        elif tool_name in ("Edit", "Write"):
+            ledger.add_event("file_edit",
+                             f"{tool_name} {tool_input.get('file_path', '')}",
+                             task_id=task_id, session_id=session_id)
+        return {}
+
+    if event == "PreCompact":
+        ledger.add_event("compaction_checkpoint",
+                         f"PreCompact ({payload.get('trigger', 'auto')}); "
+                         "resume pack regenerated",
+                         task_id=task_id, session_id=session_id)
+        return {}
+
+    if event == "PostCompact":
+        if kill:
+            return {}
+        return _context(build_resume_pack(ledger, task_id))
+
+    if event == "SessionEnd":
+        ledger.add_event("session_end", f"Session {session_id} ended",
+                         task_id=task_id, session_id=session_id)
+        return {}
+
+    ledger.add_event("hook_event", f"{event}: {str(payload)[:500]}",
+                     task_id=task_id, session_id=session_id)
+    return {}
+
+
+def _transition_linked_claims(ledger: Ledger, command: str, experiment: dict) -> None:
+    """Linked proposed claims move to testing when the experiment starts."""
+    links = ledger.conn.execute(
+        "SELECT claim_id, experiment_matcher FROM claim_tests").fetchall()
+    for claim_id, matcher in links:
+        if matcher and matcher in command:
+            claim = ledger.get_claim(claim_id)
+            if claim and claim["status"] == "proposed":
+                ledger._transition_claim_in_place(claim_id, "testing")
+                with ledger.conn:
+                    ledger.conn.execute(
+                        "UPDATE claim_tests SET experiment_id=?"
+                        " WHERE claim_id=? AND experiment_matcher=?",
+                        (experiment["experiment_id"], claim_id, matcher))

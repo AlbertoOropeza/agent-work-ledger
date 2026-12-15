@@ -1,0 +1,241 @@
+"""SQLite schema and migration framework.
+
+Schema version is tracked with PRAGMA user_version plus a schema_migrations
+table. Migrations are additive and preserve existing data; a failed migration
+rolls back its transaction.
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+
+_SCHEMA_V1 = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
+CREATE TABLE IF NOT EXISTS users (
+    user_id TEXT PRIMARY KEY,
+    display_name TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    task_id TEXT PRIMARY KEY,
+    user_id TEXT,
+    title TEXT,
+    objective TEXT,
+    status TEXT NOT NULL DEFAULT 'active',   -- provisional|active|blocked|done|archived
+    repo_path TEXT,
+    branch TEXT,
+    next_action TEXT,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY,
+    user_id TEXT,
+    parent_session_id TEXT,
+    root_session_id TEXT,
+    task_id TEXT,
+    actor_type TEXT,          -- main|subagent|scheduled|external
+    agent_actor_id TEXT,      -- haiku|opus|sonnet|human|system
+    started_at TEXT,
+    ended_at TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+    event_id TEXT PRIMARY KEY,
+    task_id TEXT,
+    user_id TEXT,
+    session_id TEXT,
+    root_session_id TEXT,
+    agent_actor_id TEXT,
+    event_type TEXT NOT NULL,
+    text TEXT NOT NULL DEFAULT '',
+    payload_json TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type, created_at);
+CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
+    event_id UNINDEXED, task_id UNINDEXED, text
+);
+CREATE TABLE IF NOT EXISTS claims (
+    claim_id TEXT PRIMARY KEY,
+    task_id TEXT,
+    current_version_id TEXT,
+    origin_type TEXT,          -- config|mcp|cli|marker
+    config_source_id TEXT,
+    config_claim_id TEXT,
+    config_link_active INTEGER,
+    config_removed_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_claims_config
+    ON claims(config_source_id, config_claim_id)
+    WHERE config_source_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS claim_versions (
+    claim_version_id TEXT PRIMARY KEY,
+    claim_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    statement TEXT NOT NULL,
+    status TEXT NOT NULL,      -- proposed|testing|supported|rejected|blocked|
+                               -- needs_interpretation|stale|superseded
+    confirmation_scope TEXT NOT NULL DEFAULT 'none',
+    evidence_level TEXT NOT NULL DEFAULT 'model_assertion',
+    evidence_identity_json TEXT,
+    staleness_policy TEXT NOT NULL DEFAULT 'manual',
+    valid_from TEXT NOT NULL,
+    valid_to TEXT,
+    superseded_by_version_id TEXT,
+    transition_reason TEXT,
+    created_by_user_id TEXT,
+    created_by_agent_actor_id TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(claim_id, version)
+);
+CREATE TABLE IF NOT EXISTS claim_tests (
+    claim_test_id TEXT PRIMARY KEY,
+    claim_id TEXT NOT NULL,
+    experiment_matcher TEXT,
+    relationship TEXT,         -- supports_if_passes|refutes_if_fails|
+                               -- supports_if_fails|refutes_if_passes|informational
+    required_scope TEXT,
+    experiment_id TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS experiments (
+    experiment_id TEXT PRIMARY KEY,
+    task_id TEXT,
+    user_id TEXT,
+    session_id TEXT,
+    root_session_id TEXT,
+    agent_actor_id TEXT,
+    prior_experiment_id TEXT,
+    command TEXT,
+    identity_hash TEXT,
+    identity_json TEXT,
+    identity_confidence TEXT,  -- exact|probable|unknown
+    status TEXT NOT NULL DEFAULT 'in_flight',
+    completion_source TEXT,    -- process_exit|remote_state|wrapper_report|manual
+    cost_class TEXT NOT NULL DEFAULT 'medium',
+    started_at TEXT,
+    heartbeat_at TEXT,
+    expires_at TEXT,
+    completed_at TEXT,
+    exit_code INTEGER,
+    outcome_class TEXT,
+    cancelled_reason TEXT,
+    remote_system TEXT,
+    remote_run_id TEXT,
+    remote_run_metadata_json TEXT,
+    remote_state TEXT,         -- submitted|running|succeeded|failed|cancelled|unknown
+    remote_state_checked_at TEXT,
+    last_successful_remote_check_at TEXT,
+    run_id_extraction_failed INTEGER NOT NULL DEFAULT 0,
+    poller_error TEXT,
+    consecutive_poller_failures INTEGER NOT NULL DEFAULT 0,
+    next_poll_at TEXT,
+    abandoned_reason TEXT,
+    superseded_by_experiment_id TEXT,
+    reconciled_from_experiment_id TEXT,
+    downgrade_reason TEXT,
+    downgrade_paths_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_experiments_identity
+    ON experiments(identity_hash, status);
+CREATE INDEX IF NOT EXISTS idx_experiments_task
+    ON experiments(task_id, started_at);
+CREATE TABLE IF NOT EXISTS session_pending_experiment (
+    pending_id TEXT PRIMARY KEY,
+    experiment_id TEXT,
+    task_id TEXT,
+    user_id TEXT,
+    session_id TEXT,
+    root_session_id TEXT,
+    identity_hash TEXT,
+    repository_context TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    claimed_at TEXT,
+    claimed_by TEXT
+);
+CREATE TABLE IF NOT EXISTS correction_candidates (
+    candidate_id TEXT PRIMARY KEY,
+    task_id TEXT,
+    user_id TEXT,
+    session_id TEXT,
+    text TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'candidate',  -- candidate|confirmed|dismissed
+    source_event_id TEXT,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by TEXT
+);
+CREATE TABLE IF NOT EXISTS overrides (
+    override_id TEXT PRIMARY KEY,
+    task_id TEXT,
+    user_id TEXT,
+    agent_actor_id TEXT,
+    root_session_id TEXT,
+    prior_experiment_id TEXT,
+    identity_hash TEXT,
+    reason TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    used_at TEXT
+);
+"""
+
+
+def connect(path: str | Path) -> sqlite3.Connection:
+    path = Path(path)
+    if str(path) != ":memory:":
+        path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    migrate(conn)
+    return conn
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version >= SCHEMA_VERSION:
+        return
+    with conn:
+        # v0 legacy handling: an old events(id, text) table is preserved and
+        # its rows copied into the v1 events table.
+        legacy_rows: list[tuple] = []
+        cols = _table_columns(conn, "events")
+        if cols and "event_id" not in cols:
+            legacy_rows = conn.execute(
+                "SELECT * FROM events").fetchall()
+            conn.execute("ALTER TABLE events RENAME TO legacy_events_v0")
+        conn.executescript(_SCHEMA_V1)
+        for row in legacy_rows:
+            values = dict(row)
+            text = str(values.get("text") or values.get("body") or "")
+            event_id = f"evt_legacy_{values.get('id', len(text))}"
+            conn.execute(
+                "INSERT OR IGNORE INTO events(event_id, event_type, text, created_at)"
+                " VALUES (?, 'legacy', ?, datetime('now'))",
+                (event_id, text))
+            conn.execute(
+                "INSERT INTO events_fts(event_id, task_id, text) VALUES (?, NULL, ?)",
+                (event_id, text))
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at)"
+            " VALUES (?, datetime('now'))", (SCHEMA_VERSION,))
+        conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")

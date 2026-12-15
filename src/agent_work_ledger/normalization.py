@@ -1,0 +1,251 @@
+"""Command normalization and statement normalization.
+
+Identity is computed from canonical argv segments, never from a raw shell
+string alone. Unknown identity means unknown: it never implies new or old.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shlex
+import unicodedata
+from dataclasses import dataclass, field
+
+NORMALIZER_VERSION = 1
+
+LEDGER_CONTROL_VARS = {
+    "LEDGER_OVERRIDE",
+    "LEDGER_OVERRIDE_REASON",
+    "LEDGER_EXPERIMENT_TOKEN",
+    "LEDGER_TASK_ID",
+}
+
+_ENV_ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
+_UNKNOWN_MARKERS = ("$(", "`", "${")
+_SHELL_KEYWORDS = {"for", "while", "until", "if", "case", "select", "function"}
+
+# Tools whose flag order may be canonicalized. Unknown tools preserve order.
+_KNOWN_TOOLS = {"pytest", "py.test", "python", "python3", "databricks", "az", "git"}
+# Flags that take a separate value token, per tool (subset for Phase 1).
+_VALUE_FLAGS = {
+    "pytest": {"-k", "-m", "-p", "--tb", "--maxfail", "-o", "--override-ini", "-c", "--rootdir"},
+    "python": {"-m", "-c", "-W", "-X"},
+    "python3": {"-m", "-c", "-W", "-X"},
+    "databricks": {"--json", "--profile", "-p", "--output", "-o"},
+    "az": {"--factory-name", "--name", "--pipeline-name", "--resource-group", "-g",
+           "--run-id", "--output", "-o", "--parameters"},
+    "git": {"-C", "-c", "--git-dir", "--work-tree"},
+}
+_ALIASES = {"py.test": "pytest"}
+
+
+@dataclass
+class NormalizedCommand:
+    canonical_argv: list[str]
+    identity_hash: str
+    confidence: str  # exact | probable | unknown
+    tool: str | None = None
+    env: dict[str, str] = field(default_factory=dict)
+    segments: list[list[str]] = field(default_factory=list)
+    reason: str | None = None
+
+    def to_json(self) -> str:
+        return json.dumps({
+            "canonical_argv": self.canonical_argv,
+            "segments": self.segments,
+            "tool": self.tool,
+            "confidence": self.confidence,
+            "normalizer_version": NORMALIZER_VERSION,
+            "reason": self.reason,
+        }, sort_keys=True)
+
+
+def normalize_statement(statement: str) -> str:
+    """Cosmetic reformatting must not create a new claim version."""
+    text = unicodedata.normalize("NFC", statement or "")
+    text = (text.replace("\u2018", "'").replace("\u2019", "'")
+            .replace("\u201c", '"').replace("\u201d", '"'))
+    text = re.sub(r"\s+", " ", text).strip()
+    return text.casefold()
+
+
+def statements_equivalent(a: str, b: str) -> bool:
+    return normalize_statement(a) == normalize_statement(b)
+
+
+def _split_compound(command: str) -> list[str]:
+    parts, buf, quote = [], [], None
+    i = 0
+    while i < len(command):
+        ch = command[i]
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        two = command[i:i + 2]
+        if two in ("&&", "||"):
+            parts.append("".join(buf)); buf = []; i += 2; continue
+        if ch in ";|":
+            parts.append("".join(buf)); buf = []; i += 1; continue
+        buf.append(ch); i += 1
+    parts.append("".join(buf))
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _canonical_path(token: str, cwd: str) -> tuple[str, bool]:
+    """Return (canonical, exists). Only path-looking tokens are rewritten."""
+    if token.startswith("-") or "://" in token or "=" in token.split("/")[0]:
+        return token, True
+    looks_like_path = ("/" in token or token in (".", "..")
+                       or token.endswith((".py", ".yaml", ".yml", ".json", ".md", ".sql", ".txt")))
+    if not looks_like_path:
+        return token, True
+    selector = ""
+    base = token
+    if "::" in token:
+        base, _, sel = token.partition("::")
+        selector = "::" + sel
+    path = base if os.path.isabs(base) else os.path.join(cwd, base)
+    path = os.path.normpath(path)
+    exists = os.path.exists(path)
+    if exists:
+        path = os.path.realpath(path)
+    if len(path) > 1 and path.endswith("/"):
+        path = path.rstrip("/")
+    return path + selector, exists
+
+
+def _canonicalize_segment(tokens: list[str], cwd: str) -> tuple[list[str], str, str | None]:
+    """Return (canonical argv, confidence, tool)."""
+    if not tokens:
+        return [], "unknown", None
+    tool = os.path.basename(tokens[0])
+    tool = _ALIASES.get(tool, tool)
+    rest = tokens[1:]
+    confidence = "exact"
+    canonical_rest: list[str] = []
+    for tok in rest:
+        canon, exists = _canonical_path(tok, cwd)
+        if not exists:
+            confidence = "probable"
+        canonical_rest.append(canon)
+    if tool in _KNOWN_TOOLS:
+        value_flags = _VALUE_FLAGS.get(tool, set())
+        options: list[str] = []
+        positionals: list[str] = []
+        i = 0
+        while i < len(canonical_rest):
+            tok = canonical_rest[i]
+            if tok.startswith("-") and tok != "-":
+                if "=" in tok:
+                    options.append(tok)
+                elif tok in value_flags and i + 1 < len(canonical_rest):
+                    options.append(tok + "\x00" + canonical_rest[i + 1])
+                    i += 1
+                else:
+                    options.append(tok)
+            else:
+                positionals.append(tok)
+            i += 1
+        options.sort()
+        flat: list[str] = []
+        for opt in options:
+            flat.extend(opt.split("\x00"))
+        return [tool] + flat + positionals, confidence, tool
+    # Unknown tool: preserve order, at most probable.
+    return [tool] + canonical_rest, "probable", tool
+
+
+def normalize_command(command: str, cwd: str | None = None) -> NormalizedCommand:
+    cwd = cwd or os.getcwd()
+    raw = (command or "").strip()
+    if not raw:
+        return NormalizedCommand([], _hash([]), "unknown", reason="empty command")
+    if any(marker in raw for marker in _UNKNOWN_MARKERS):
+        return NormalizedCommand([], _hash([raw]), "unknown",
+                                 reason="command substitution cannot be expanded deterministically")
+
+    segments: list[list[str]] = []
+    env: dict[str, str] = {}
+    confidences: list[str] = []
+    tool: str | None = None
+    effective_cwd = cwd
+
+    for part in _split_compound(raw):
+        try:
+            tokens = shlex.split(part)
+        except ValueError:
+            return NormalizedCommand([], _hash([raw]), "unknown", reason="shell parse failure")
+        if not tokens:
+            continue
+        if tokens[0] in _SHELL_KEYWORDS:
+            return NormalizedCommand([], _hash([raw]), "unknown",
+                                     reason=f"shell construct '{tokens[0]}' cannot be expanded deterministically")
+        # Unwrap bash -c / sh -c recursively (one level is enough for Phase 1,
+        # loop guards depth).
+        depth = 0
+        while (len(tokens) >= 3 and os.path.basename(tokens[0]) in ("bash", "sh", "zsh")
+               and tokens[1] == "-c" and depth < 3):
+            inner = normalize_command(tokens[2], effective_cwd)
+            if inner.confidence == "unknown":
+                return inner
+            segments.extend(inner.segments)
+            confidences.append(inner.confidence)
+            env.update(inner.env)
+            tool = tool or inner.tool
+            tokens = []
+            depth += 1
+            break
+        if not tokens:
+            continue
+        # Leading env assignments.
+        idx = 0
+        while idx < len(tokens):
+            m = _ENV_ASSIGN.match(tokens[idx])
+            if not m:
+                break
+            name, value = m.group(1), m.group(2)
+            if name not in LEDGER_CONTROL_VARS:
+                # Secret values are hashed, never stored plaintext.
+                env[name] = hashlib.sha256(value.encode()).hexdigest()[:16]
+            idx += 1
+        tokens = tokens[idx:]
+        if not tokens:
+            continue
+        if tokens[0] == "cd" and len(tokens) == 2:
+            target = tokens[1]
+            effective_cwd = os.path.normpath(
+                target if os.path.isabs(target) else os.path.join(effective_cwd, target))
+            continue
+        canon, conf, seg_tool = _canonicalize_segment(tokens, effective_cwd)
+        segments.append(canon)
+        confidences.append(conf)
+        tool = tool or seg_tool
+
+    if not segments:
+        return NormalizedCommand([], _hash([raw]), "unknown", env=env,
+                                 reason="no executable segment")
+    confidence = "probable" if "probable" in confidences else "exact"
+    canonical = [tok for seg in segments for tok in seg]
+    identity = {"segments": segments, "env": env, "v": NORMALIZER_VERSION}
+    return NormalizedCommand(
+        canonical_argv=canonical,
+        identity_hash=_hash(identity),
+        confidence=confidence,
+        tool=tool,
+        env=env,
+        segments=segments,
+    )
+
+
+def _hash(obj) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()

@@ -1,0 +1,23 @@
+# Example project configuration for agent-work-ledger.
+# Phase 1 reads declared_paths / watch_paths for check-config and identity hints.
+declared_paths:
+  - src
+  - tests
+watch_paths:
+  - pyproject.toml
+
+experiments:
+  - name: unit-tests
+    tool: pytest
+    argv_contains:
+      - tests
+    cost_class: low
+
+claim_tests:
+  - id: example-claim
+    statement: "Example claim verified by the unit test suite."
+    confirmation_scope: unit
+    staleness_policy: identity_tracked
+    experiment_matcher: unit-tests
+    relationship: refutes_if_fails
+    required_scope: unit
