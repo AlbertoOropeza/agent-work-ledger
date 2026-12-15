@@ -8,6 +8,7 @@ fabricate a result.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -74,8 +75,12 @@ def poll_once(ledger: Ledger, runner=None, now=None) -> dict:
         def runner(cmd):
             from .platform_support import command_for_real
             real = shutil.which(cmd[0]) or cmd[0]
+            # Never record the poller's own status calls through a PATH
+            # shim: LEDGER_SHIM_ACTIVE makes shims transparent passthrough.
+            env = dict(os.environ, LEDGER_SHIM_ACTIVE="1")
             proc = subprocess.run(command_for_real(real, cmd[1:]),
-                                  capture_output=True, text=True, timeout=60)
+                                  capture_output=True, text=True, timeout=60,
+                                  env=env)
             return proc.returncode, proc.stdout, proc.stderr
     now = now or datetime.now(timezone.utc)
     rows = [dict(r) for r in ledger.conn.execute(

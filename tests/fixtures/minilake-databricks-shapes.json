@@ -1,0 +1,22 @@
+{
+  "source": "MiniLake 1.9.3 local emulator + Databricks CLI v1.31.0, 2026-12-15",
+  "note": "Sanitized shapes only. IDs/times are emulator-local. Validates CLI output parsing, not Databricks cloud behavior.",
+  "jobs_submit_no_wait": {"run_id": 9},
+  "jobs_run_now_no_wait": {"number_in_job": 19, "run_id": 19},
+  "jobs_get_run_success": {
+    "run_id": 1, "job_id": 0, "run_name": "ledger-emu-ok",
+    "state": {"life_cycle_state": "TERMINATED", "result_state": "SUCCESS", "state_message": ""}
+  },
+  "jobs_get_run_failed": {
+    "run_id": 3, "job_id": 0, "run_name": "ledger-emu-fail",
+    "state": {"life_cycle_state": "TERMINATED", "result_state": "FAILED", "state_message": "One or more tasks failed"}
+  },
+  "jobs_get_run_running": {
+    "run_id": 5, "job_id": 0, "run_name": "ledger-emu-sleep",
+    "state": {"life_cycle_state": "RUNNING", "result_state": "", "state_message": ""}
+  },
+  "jobs_get_run_cancelled": {
+    "run_id": 5, "job_id": 0, "run_name": "ledger-emu-sleep",
+    "state": {"life_cycle_state": "TERMINATED", "result_state": "CANCELED", "state_message": "Run canceled"}
+  }
+}

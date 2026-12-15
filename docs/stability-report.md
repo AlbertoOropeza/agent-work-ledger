@@ -136,3 +136,19 @@ Not production-validated against real Databricks/ADF/Claude Code (below).
   then confirms the Actions run is green. Until then CI is not observed
   green; local `bash scripts/verify.sh` and `bash scripts/e2e.sh` are the
   verification gate.
+
+
+## Emulator update (2026-12-15)
+
+MiniLake 1.9.3 + Databricks CLI v1.31.0 + databricks-sdk 0.176.0:
+`bash scripts/minilake-e2e.sh --require` green. Real CLI submit/run-now/
+get-run/cancel shapes, shim capture, writer-routed poller transitions
+(success/failed/running/cancelled), claim supported→stale, guard block,
+kill-switch passthrough, resume/search/metrics. SDK warehouse + SQL
+statement + saved-job run-now also green. Bug found: poller status calls
+could record through a PATH shim; poller now sets `LEDGER_SHIM_ACTIVE=1`.
+Captured shapes in `tests/fixtures/minilake-databricks-shapes.json`.
+Azurite blob smoke green. LocalStack Azure preview service list excludes
+Data Factory, so ADF remains simulated only. Databricks cloud, ADF,
+Claude Code live hooks, and real Windows remain unvalidated.
+See `docs/emulator-testing.md`.

@@ -23,7 +23,9 @@
     "tests": "PYTHONPATH=src python3 -m unittest discover -s tests -v",
     "bootstrap_windows": "powershell -ExecutionPolicy Bypass -File scripts\\bootstrap.ps1",
     "verify_windows": "powershell -ExecutionPolicy Bypass -File scripts\\verify.ps1",
-    "e2e_windows": "powershell -ExecutionPolicy Bypass -File scripts\\e2e.ps1"
+    "e2e_windows": "powershell -ExecutionPolicy Bypass -File scripts\\e2e.ps1",
+    "minilake_e2e": "bash scripts/minilake-e2e.sh",
+    "minilake_e2e_windows": "powershell -ExecutionPolicy Bypass -File scripts\\minilake-e2e.ps1"
   },
   "documentation": {
     "agents": "AGENTS.md",
@@ -45,7 +47,8 @@
       "docs/diagrams/async-remote-jobs.drawio"
     ],
     "examples": "examples/agent-session/",
-    "windows_quickstart": "docs/windows-quickstart.md"
+    "windows_quickstart": "docs/windows-quickstart.md",
+    "emulator_testing": "docs/emulator-testing.md"
   },
   "storage": {
     "engine": "SQLite (WAL) + FTS5",
@@ -2018,5 +2021,10 @@
     "Resume projection is deterministic with explicit quotas and omission counts; no LLM consolidator in v1.",
     "Subagents are inside the guard boundary via session-family root_session_id.",
     "Python standard library only; Linux/macOS/Windows; local-only storage."
-  ]
+  ],
+  "emulator_validation": {
+    "databricks": "MiniLake 1.9.3 + Databricks CLI v1.31.0 + SDK 0.176.0 validated 2026-12-15; cloud unvalidated",
+    "adf": "simulated only; no ADF emulator found (LocalStack Azure preview service list excludes Data Factory)",
+    "azure_storage": "Azurite blob smoke validated 2026-12-15"
+  }
 }

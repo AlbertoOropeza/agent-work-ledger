@@ -32,6 +32,7 @@
 - [docs/windows-quickstart.md](docs/windows-quickstart.md): Windows install, writer, shims, PowerShell.
 - [docs/spec.md](docs/spec.md): consolidated specification.
 - [docs/testing.md](docs/testing.md): simulation and test plan.
+- [docs/emulator-testing.md](docs/emulator-testing.md): MiniLake Databricks emulator validation; ADF simulated only.
 - [docs/dogfood-report.md](docs/dogfood-report.md): dogfood findings.
 
 ## Diagrams (draw.io)
