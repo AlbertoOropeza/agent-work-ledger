@@ -184,8 +184,13 @@ Writer daemon (an optimization, never a hard dependency — direct SQLite
 fallback), PATH shims (preserve stdout/stderr/exit code, fail open), the
 Databricks/ADF poller (completes remote experiments only on terminal remote
 state; profiles **unvalidated** against real cloud, output carries
-`"unvalidated_profiles": true`), and a proposals-only consolidator (disabled
-by default; its output is never a fact without confirmation or evidence).
+`"unvalidated_profiles": true`), a proposals-only consolidator (disabled
+by default; its output is never a fact without confirmation or evidence),
+and an optional **semantic-repeat warning layer** (JEPA+TF-IDF hybrid,
+disabled by default, warning-only, never blocks; weights ship as a release
+asset, numpy required only for this extra — validated at AUC 0.981 on
+held-out agent trajectories, with honest low-prevalence limits in
+[docs/semantic-layer.md](docs/semantic-layer.md)).
 Reference: [docs/user-guide.md](docs/user-guide.md#optional-subsystems).
 
 ## FAQ
@@ -229,7 +234,10 @@ check `ledger --help`.
 ## Limitations (the short, honest list)
 
 - The guard prevents *identifiable* repetition, not creative forgetting;
-  the resume pack mitigates that probabilistically.
+  the resume pack mitigates that probabilistically. The optional semantic
+  layer warns on probable semantic repeats but is experimental, off by
+  default, and below 0.9 precision at 1% repeat prevalence
+  ([docs/semantic-layer.md](docs/semantic-layer.md)).
 - Writer, shims, and poller are experimental; no Databricks/ADF profile is
   declared correct before real-environment validation. Emulator results are
   not cloud results.

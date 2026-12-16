@@ -1237,6 +1237,42 @@ class Ledger:
             return cur.rowcount == 1
         return self._atomic_write(consume, deadline_seconds=deadline_seconds)
 
+    def _semantic_warning(self, command: str, identity_hash: str) -> dict | None:
+        """Optional JEPA semantic-repeat warning; None unless explicitly enabled.
+
+        Enabled only when AGENT_WORK_LEDGER_SEMANTIC_WEIGHTS points at a
+        weights artifact. Loads experimental/semantic/semantic.py dynamically
+        so the stdlib-only core gains no dependency. Any failure -> None.
+        """
+        weights = os.environ.get("AGENT_WORK_LEDGER_SEMANTIC_WEIGHTS")
+        if not weights:
+            return None
+        try:
+            import importlib.util
+            candidates = [
+                os.environ.get("AGENT_WORK_LEDGER_SEMANTIC_MODULE"),
+                str(Path(__file__).resolve().parents[2]
+                    / "experimental" / "semantic" / "semantic.py"),
+            ]
+            module = None
+            for cand in candidates:
+                if cand and Path(cand).is_file():
+                    spec = importlib.util.spec_from_file_location(
+                        "ledger_semantic", cand)
+                    module = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(module)
+                    break
+            if module is None:
+                return None
+            priors = [(r[0], r[1]) for r in self.conn.execute(
+                "SELECT experiment_id, command FROM experiments "
+                "WHERE identity_hash != ? AND command IS NOT NULL "
+                "AND status != 'abandoned' ORDER BY started_at DESC LIMIT 200",
+                (identity_hash,))]
+            return module.semantic_warning(command, priors, weights)
+        except Exception:
+            return None
+
     def check_experiment(self, command: str, task_id: str | None = None,
                          user_id: str = DEFAULT_USER,
                          root_session_id: str | None = None,
@@ -1262,6 +1298,17 @@ class Ledger:
                 "confidence": norm.confidence, "tool": norm.tool,
                 "canonical_argv": norm.canonical_argv}
         def finish(decision: dict) -> dict:
+            # Optional experimental semantic layer: may upgrade allow -> warn,
+            # never blocks, disabled unless weights env var is set, and any
+            # failure is a silent no-op (deterministic guard is authority).
+            if decision.get("decision") == "allow":
+                warn = self._semantic_warning(command, norm.identity_hash)
+                if warn:
+                    decision = {**decision, "decision": "warn",
+                                "reason": "possible semantic repeat of prior "
+                                          f"experiment {warn['experiment_id']} "
+                                          f"(score {warn['score']})",
+                                "semantic": warn}
             decision["latency_ms"] = round((time.perf_counter() - started) * 1000, 3)
             return decision
         if norm.confidence == "unknown":

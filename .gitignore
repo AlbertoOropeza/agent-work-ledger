@@ -9,3 +9,7 @@ dist/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Experimental semantic weights: distributed as release asset, not in git
+experimental/semantic/*.npz
+experimental/semantic/*.npz.json
