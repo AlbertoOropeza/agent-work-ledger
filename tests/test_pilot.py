@@ -81,6 +81,25 @@ class PilotTest(unittest.TestCase):
             self.ledger.create_claim("x" * 500 + str(i), task_id=task)
         self.assertLessEqual(len(build_resume_pack(self.ledger, task)), 6000)
 
+    def test_opencode_setup_absolute_path_and_no_parts_push(self):
+        import unittest.mock as mock
+        fake_bin = self.root / "bin" / "ledger"
+        fake_bin.parent.mkdir(parents=True)
+        fake_bin.write_text("#!/bin/sh\n")
+        with mock.patch.object(sys, "argv", [str(fake_bin)]):
+            setup_project(self.ledger, "opencode", self.project)
+        config = json.loads((self.project / "opencode.json").read_text())
+        cmd = config["mcp"]["agent-work-ledger"]["command"]
+        self.assertTrue(Path(cmd[0]).is_absolute(),
+                        f"MCP command[0] should be absolute: {cmd[0]}")
+        self.assertEqual(cmd[1], "mcp")
+        plugin_path = self.project / ".opencode" / "plugins" / "agent-work-ledger.js"
+        plugin_text = plugin_path.read_text()
+        self.assertIn(cmd[0], plugin_text,
+                      "plugin should contain the absolute ledger path")
+        self.assertNotIn("parts.push", plugin_text,
+                         "plugin should not contain parts.push")
+
     def test_guard_variants_remote_tools(self):
         task = self.ledger.create_task("t", repo_path=str(self.project))
         cases = [

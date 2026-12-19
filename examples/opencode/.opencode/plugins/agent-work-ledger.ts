@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 
 function callLedger(payload: any) {
   try {
-    const bin = process.env.LEDGER_BIN || "ledger";
+    const bin = process.env.LEDGER_BIN || "__LEDGER_BIN__";
     const r = spawnSync(bin, ["hook", "--format", "opencode"], {
       input: JSON.stringify(payload), encoding: "utf8", timeout: 5000,
     });
@@ -35,8 +35,10 @@ export const AgentWorkLedgerPlugin = async ({ directory }: { directory?: string 
       try {
         const sid = input?.sessionID || "unknown";
         if (resumeContext && !injected.has(sid) && Array.isArray(output?.parts)) {
-          output.parts.push({ type: "text",
-            text: `\n[Agent Work Ledger resume]\n${resumeContext}` });
+          const text = `\n[Agent Work Ledger resume]\n${resumeContext}`;
+          if (output.parts.length > 0 && output.parts[0] && output.parts[0].text) {
+            output.parts[0].text += text;
+          }
           injected.add(sid);
         }
       } catch { /* documented limitation: use MCP ledger_resume */ }

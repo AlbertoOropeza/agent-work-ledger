@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -191,10 +192,13 @@ def setup_project(ledger: Ledger, agent: str, project: str | Path = ".",
             "ledger_experiment_check. Resume context: ledger_resume. "
             "Markers /decision /reject /next are optional.\n", dry_run))
     elif agent == "opencode":
+        ledger_path = (str(Path(sys.argv[0]).resolve())
+                       if Path(sys.argv[0]).exists()
+                       else (shutil.which("ledger") or "ledger"))
         actions.append(_merge_json(project / "opencode.json", {
             "$schema": "https://opencode.ai/config.json",
             "mcp": {"agent-work-ledger": {
-                "type": "local", "command": ["ledger", "mcp"],
+                "type": "local", "command": [str(ledger_path), "mcp"],
                 "enabled": True}}}, dry_run))
         plugin_src = (Path(__file__).resolve().parents[2] / "examples"
                       / "opencode" / ".opencode" / "plugins"
@@ -202,6 +206,7 @@ def setup_project(ledger: Ledger, agent: str, project: str | Path = ".",
         plugin_text = (plugin_src.read_text(encoding="utf-8")
                        if plugin_src.exists() else
                        "// Agent Work Ledger plugin: see docs/adapters.md\n")
+        plugin_text = plugin_text.replace("__LEDGER_BIN__", str(ledger_path))
         actions.append(_write_text(
             project / ".opencode" / "plugins" / "agent-work-ledger.js",
             plugin_text, dry_run))
