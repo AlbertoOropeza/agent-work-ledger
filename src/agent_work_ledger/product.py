@@ -430,7 +430,7 @@ def render_status(status: dict) -> str:
         f"  Kill switch: {status['kill_switch']}"
         + ("  (guard blocking and resume injection are OFF)"
            if status["kill_switch"] == "on" else ""),
-        f"  Observe-only: {'on' if status['observe_only'] else 'off'}",
+        f"  Observe-only: {'on (effective)' if status.get('observe_only_effective') else 'off' if not status['observe_only'] else 'armed (applies if kill switch on)'}",
         f"  Tasks: {counts['tasks']}  Events: {counts['events']}  "
         f"Claims: {counts['claims']}  Experiments: {counts['experiments']}",
         f"  Guard: {metrics['guard_block']} block(s), "

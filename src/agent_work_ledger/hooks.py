@@ -220,6 +220,11 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                 tool_input["command"], task_id=task_id, session_id=session_id,
                 root_session_id=family_root, cwd=cwd,
                 exit_code=exit_code, stdout=stdout,
+                # OpenCode tool.execute.after carries no exit code; the
+                # tool did finish, so complete the PreToolUse reservation
+                # as unclassified instead of leaving a duplicate
+                # in_flight experiment that never closes.
+                status="completed_unclassified" if exit_code is None else None,
                 stderr=str(payload.get("error") or ""))
             _add_event(ledger,
                 "tool_result",

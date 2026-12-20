@@ -1054,6 +1054,10 @@ class Ledger:
         else:
             status = status or "in_flight"
             metadata = None
+            if status in ("completed", "failed", "cancelled",
+                          "completed_unclassified"):
+                completion_source = "post_tool_use"
+                completed_at = ts
 
         # PostToolUse completes the PreToolUse reservation instead of
         # creating a duplicate in-flight + completed pair.
@@ -1098,6 +1102,19 @@ class Ledger:
                               "completed_unclassified"):
                     self.apply_experiment_outcome_to_claims(experiment)
                 return experiment
+        if status == "in_flight":
+            # Idempotent reservation: duplicate PreToolUse delivery (or a
+            # PostToolUse with unknown exit that reached here) must not
+            # create a second never-closed in_flight row.
+            dup = self.conn.execute(
+                "SELECT experiment_id FROM experiments WHERE identity_hash=?"
+                " AND status='in_flight' AND (task_id IS ? OR task_id=?)"
+                " AND (session_id IS ? OR session_id=?)"
+                " ORDER BY started_at DESC LIMIT 1",
+                (norm.identity_hash, task_id, task_id,
+                 session_id, session_id)).fetchone()
+            if dup:
+                return self.get_experiment(dup[0])
         expires = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
         with self.conn:
             self.conn.execute(
@@ -1534,10 +1551,19 @@ class Ledger:
         metrics["unknown_remote"] = self.conn.execute(
             "SELECT COUNT(*) FROM experiments WHERE status='submitted'"
             " AND remote_state='unknown'").fetchone()[0]
+        if task_id is None:
+            active = [row[0] for row in self.conn.execute(
+                "SELECT task_id FROM tasks WHERE status='active'")]
+            if len(active) == 1:
+                task_id = active[0]
         return {
             "db_path": str(self.path),
             "kill_switch": "on" if self.kill_switch_on else "off",
+            # observe_only is the capture preference that applies when
+            # the kill switch is on; it is not effective otherwise.
             "observe_only": self.observe_only,
+            "observe_only_effective": bool(
+                self.kill_switch_on and self.observe_only),
             "counts": counts,
             "metrics": metrics,
             "task_id": task_id,

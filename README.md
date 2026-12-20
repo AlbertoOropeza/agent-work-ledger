@@ -270,6 +270,10 @@ Examples: `examples/agent-session/` (hook payloads/responses, resume pack),
 bash scripts/verify.sh    # unit tests + manifest/diagram validation
 bash scripts/e2e.sh       # end-to-end, no network, no credentials
 PYTHONPATH=src python3 -m unittest discover -s tests -v
+
+Requires Python 3.11+ (stock macOS python3 may be older; use a venv
+with a newer Python). The test suite uses stdlib unittest; pytest is
+not required.
 ```
 
 ## Contributing & security
