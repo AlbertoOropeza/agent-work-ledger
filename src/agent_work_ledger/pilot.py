@@ -199,7 +199,11 @@ def setup_project(ledger: Ledger, agent: str, project: str | Path = ".",
             "$schema": "https://opencode.ai/config.json",
             "mcp": {"agent-work-ledger": {
                 "type": "local", "command": [str(ledger_path), "mcp"],
-                "enabled": True}}}, dry_run))
+                "enabled": True,
+                "environment": {
+                    "AGENT_WORK_LEDGER_DB": str(
+                        project / ".agent-work-ledger" / "ledger.db")}}}},
+            dry_run))
         plugin_src = (Path(__file__).resolve().parents[2] / "examples"
                       / "opencode" / ".opencode" / "plugins"
                       / "agent-work-ledger.js")

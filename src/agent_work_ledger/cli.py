@@ -27,6 +27,37 @@ from .db import SCHEMA_VERSION
 from . import __version__
 
 
+def _hook_db_path(args_db: str | None, payload: dict) -> str | None:
+    """Resolve DB path for hook: --db > env > payload dir > None (default)."""
+    if args_db:
+        return args_db
+    env = os.environ.get("AGENT_WORK_LEDGER_DB") or os.environ.get("LEDGER_DB")
+    if env:
+        return env
+    if not isinstance(payload, dict):
+        payload = {}
+    candidates: list[Path] = []
+    for key in ("directory", "cwd", "workspaceRoot", "worktree"):
+        val = payload.get(key)
+        if isinstance(val, str) and val:
+            candidates.append(Path(val))
+    roots = payload.get("workspaceRoots") or payload.get("workspace_roots")
+    if isinstance(roots, list):
+        for r in roots:
+            if isinstance(r, str) and r:
+                candidates.append(Path(r))
+    candidates.append(Path.cwd())
+    for cand in candidates:
+        if cand.is_dir():
+            current = cand
+            while current != current.parent:
+                if (current / ".agent-work-ledger").is_dir():
+                    return str(current / ".agent-work-ledger" / "ledger.db")
+                current = current.parent
+            return str(cand / ".agent-work-ledger" / "ledger.db")
+    return None
+
+
 def _print(obj) -> None:
     # Flush: JSON consumers must never see empty stdout because a
     # buffered print was lost to an abrupt exit.
@@ -357,7 +388,8 @@ def main(argv: list[str] | None = None) -> int:
         # Fail open on any error, including malformed stdin.
         try:
             payload = json.loads(sys.stdin.read() or "{}")
-            ledger = Ledger(args.db)
+            db_path = _hook_db_path(args.db, payload)
+            ledger = Ledger(db_path)
             result = handle_adapter_hook(args.format, payload, ledger)
             ledger.close()
         except Exception:

@@ -3,12 +3,25 @@
 // live-validated). Fail-open: any ledger error allows the tool call,
 // except an explicit guard block, which throws.
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { existsSync, statSync } from "node:fs";
 
-function callLedger(payload: any) {
+function callLedger(payload: any, directory?: string) {
   try {
+    let validDir: string | undefined;
+    try {
+      validDir = typeof directory === "string" && existsSync(directory) && statSync(directory).isDirectory()
+        ? directory : undefined;
+    } catch { validDir = undefined; }
     const bin = process.env.LEDGER_BIN || "__LEDGER_BIN__";
+    // Pin cwd to the project directory so the ledger binary writes to the correct project DB,
+    // preventing accidental writes to a serve-cwd or unrelated project DB.
     const r = spawnSync(bin, ["hook", "--format", "opencode"], {
       input: JSON.stringify(payload), encoding: "utf8", timeout: 5000,
+      cwd: validDir,
+      env: (validDir && !process.env.AGENT_WORK_LEDGER_DB)
+        ? { ...process.env, AGENT_WORK_LEDGER_DB: join(validDir, ".agent-work-ledger", "ledger.db") }
+        : process.env,
     });
     if (r.status !== 0 || !r.stdout) return null;
     return JSON.parse(r.stdout.trim().split("\n").pop());
@@ -22,12 +35,12 @@ export const AgentWorkLedgerPlugin = async ({ directory }: { directory?: string 
     event: async ({ event }: any) => {
       if (event?.type === "session.created") {
         const res = callLedger({ event: "session.created", directory,
-          sessionID: event.properties?.info?.id || event.properties?.sessionID });
+          sessionID: event.properties?.info?.id || event.properties?.sessionID }, directory);
         resumeContext = res?.additionalContext || null;
       }
       if (event?.type === "session.idle" || event?.type === "session.deleted") {
         callLedger({ event: event.type, directory,
-          sessionID: event.properties?.sessionID });
+          sessionID: event.properties?.sessionID }, directory);
       }
     },
     "chat.message": async (input: any, output: any) => {
@@ -44,12 +57,12 @@ export const AgentWorkLedgerPlugin = async ({ directory }: { directory?: string 
       } catch { /* documented limitation: use MCP ledger_resume */ }
       callLedger({ event: "chat.message", directory,
         sessionID: input?.sessionID,
-        prompt: output?.parts?.map(p => p.text || "").join("\n") || "" });
+        prompt: output?.parts?.map(p => p.text || "").join("\n") || "" }, directory);
     },
     "tool.execute.before": async (input: any, output: any) => {
       const res = callLedger({ event: "tool.execute.before", directory,
         sessionID: input?.sessionID, tool: input?.tool,
-        args: output?.args || {} });
+        args: output?.args || {} }, directory);
       if (res?.decision === "block") {
         throw new Error(res.reason || "Agent Work Ledger: duplicate experiment blocked");
       }
@@ -58,7 +71,7 @@ export const AgentWorkLedgerPlugin = async ({ directory }: { directory?: string 
       callLedger({ event: "tool.execute.after", directory,
         sessionID: input?.sessionID, tool: input?.tool,
         args: input?.args || {},
-        output: { output: output?.output || "", title: output?.title || "" } });
+        output: { output: output?.output || "", title: output?.title || "" } }, directory);
     },
     "shell.env": async (input: any, output: any) => {
       output.env = output.env || {};

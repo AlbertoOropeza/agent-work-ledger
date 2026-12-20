@@ -57,6 +57,19 @@ the resume pack into the first chat message when parts are mutable;
 otherwise use the MCP `ledger_resume` tool. OpenCode V2 plugin API
 differs; port before relying on it there.
 
+> **DB path pinning (OpenCode):** `ledger setup --agent opencode` pins
+> `AGENT_WORK_LEDGER_DB` in the MCP entry's `environment` to the project
+> directory's `.agent-work-ledger/ledger.db`. The plugin pins spawnSync
+> cwd and sets `AGENT_WORK_LEDGER_DB` env (when unset) to the project
+> directory. Hook DB resolution precedence:
+> `--db` flag > `AGENT_WORK_LEDGER_DB`/`LEDGER_DB` env > payload
+> directory (`directory`, `cwd`, `workspaceRoots[0]`) > process cwd.
+> Payload directory candidates must be existing directories (local trust
+> boundary); non-existent paths are skipped. For each candidate, the CLI
+> walks up ancestors to find an existing `.agent-work-ledger` directory;
+> if found, uses that ancestor's DB path, otherwise uses
+> candidate/.agent-work-ledger/ledger.db.
+
 ## Windows / macOS / Linux
 
 Same commands everywhere. Windows: use the `.ps1` Cline hooks and

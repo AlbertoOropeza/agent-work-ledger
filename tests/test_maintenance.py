@@ -507,9 +507,11 @@ class TestPrivacyAndSecrets(MaintenanceTestCase):
 
     def test_privacy_report_age_retention_and_no_values(self):
         self._plant_secrets()
-        old = (NOW - timedelta(days=400)).isoformat()
-        recent = (NOW - timedelta(days=2)).isoformat()
-        future = (NOW + timedelta(days=3)).isoformat()
+        # Derive test time from actual now to avoid date-bomb failures
+        test_now = datetime.now(timezone.utc)
+        old = (test_now - timedelta(days=400)).isoformat()
+        recent = (test_now - timedelta(days=2)).isoformat()
+        future = (test_now + timedelta(days=3)).isoformat()
         raw_insert_event(self.db, "evt_old", "ancient event", old,
                          task_id=self.task)
         raw_insert_event(self.db, "evt_recent", "fresh event", recent,
@@ -526,7 +528,7 @@ class TestPrivacyAndSecrets(MaintenanceTestCase):
         raw_insert_event(self.db, "evt_old_pinned", "old but pinned", old,
                          task_id=self.task)
 
-        report = privacy_report(self.db, retention_days=90, now=NOW)
+        report = privacy_report(self.db, retention_days=90, now=test_now)
         self.assertFalse(report["ok"])  # secret findings
         events_age = report["age"]["events"]
         self.assertGreaterEqual(events_age["buckets"]["over_365d"], 2)
