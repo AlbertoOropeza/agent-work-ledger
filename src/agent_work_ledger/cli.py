@@ -663,6 +663,15 @@ def _dispatch(args, ledger: Ledger | None) -> int:
             result["fix_dry_run"] = bool(args.dry_run)
         _print(result if want_json else render_doctor(result))
     elif cmd == "writer":
+        # Frozen/deprecated: starting the writer daemon requires an
+        # explicit experimental opt-in. Stop/status always allowed.
+        if args.action in ("serve", "start") and \
+                os.environ.get("LEDGER_EXPERIMENTAL_WRITER") != "1":
+            _print({"ok": False, "frozen": True,
+                    "error": "writer daemon is frozen/deprecated; set "
+                             "LEDGER_EXPERIMENTAL_WRITER=1 to run it "
+                             "anyway (safe profile does not need it)"})
+            return 2
         from .writer import WriterServer, start_writer, stop_writer, writer_status
         endpoint = args.endpoint or args.socket
         if args.action == "serve":

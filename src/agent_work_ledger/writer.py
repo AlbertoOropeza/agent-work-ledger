@@ -402,6 +402,9 @@ def start_writer(db_path, socket_path=None, transport=None,
             return {"running": False, **base, "started": False,
                     "error": f"cannot prepare writer endpoint: {exc}"}
         env = dict(os.environ)
+        # Programmatic start_writer() is the explicit experimental opt-in;
+        # the CLI gate checks the env var for direct user invocation.
+        env["LEDGER_EXPERIMENTAL_WRITER"] = "1"
         package_parent = str(Path(__file__).resolve().parent.parent)
         env["PYTHONPATH"] = package_parent + (
             os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")

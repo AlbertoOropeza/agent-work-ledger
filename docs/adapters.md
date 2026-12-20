@@ -5,9 +5,20 @@ breaks another: Claude Code hooks are unchanged (`ledger hook`, default
 `--format claude`); Cline and OpenCode translate their events into the
 same canonical hook payload (`src/agent_work_ledger/adapters.py`).
 
-> Status: Cline/OpenCode payload shapes are **simulated fixtures** based
-> on public docs, not live-validated against real Cline/OpenCode runs.
-> Adapters are defensive and fail open.
+> Status (honest): **OpenCode is live-validated** (real sessions, real
+> plugin bugs found and fixed). **Claude Code hooks are not yet
+> live-validated** on a maintainer machine — do not claim "supported"
+> until PreToolUse deny, PostToolUse capture, and SessionStart resume
+> injection are confirmed live. **Cline is simulated fixtures only**
+> and is demoted/frozen first among adapters. Adapters fail open.
+>
+> Capability matrix (can block? exit code? stable IDs?):
+>
+> | Adapter | Status | Can block | Exit code | Stable session/tool IDs |
+> |---|---|---|---|---|
+> | OpenCode | live-validated, experimental | yes (throw) | **no** (completed_unclassified) | session yes, tool id best-effort |
+> | Claude Code | implemented, **not live-validated** | designed (deny) | designed | designed |
+> | Cline | simulated, frozen | designed (cancel = whole task) | unknown | unknown |
 
 ## Compatibility matrix
 

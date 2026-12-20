@@ -92,7 +92,7 @@ merely discouraged.
 
 | On by default | Opt-in only (experimental) |
 |---|---|
-| Hooks + resume injection | Single-writer daemon |
+| Hooks + resume injection | Single-writer daemon (**frozen/deprecated**, see below) |
 | Experiment guard (fail-open) | PATH shims (`databricks`, `az`, `pytest`) |
 | Claims + FTS5 search | Databricks/ADF remote poller |
 | MCP query server (no confirm tool) | LLM consolidator (proposals-only) |
@@ -199,6 +199,24 @@ Reference: [docs/user-guide.md](docs/user-guide.md#optional-subsystems).
 storage, resume, and guard are local; there is no telemetry. The optional
 consolidator sends task context to a command *you* configure — enabling it
 is an explicit trust decision.
+
+**What is the honest privacy model?** The database is local **plaintext
+SQLite**. Secret redaction is best-effort pattern matching, not a
+guarantee: secrets printed by commands can be captured. Resume packs
+egress to whichever model you run — that is their purpose. MCP tools
+need no confirmation to read. The interactive-TTY confirmation and
+override rules are workflow guardrails, **not** security boundaries
+against another process running as your OS user. Resume packs are
+labeled untrusted data: recorded tool output may contain prompt
+injection and must be verified, never followed as instructions.
+
+**Writer daemon?** Frozen/deprecated. The safe profile never needed it;
+`ledger writer start` now refuses unless
+`LEDGER_EXPERIMENTAL_WRITER=1` is set explicitly. PATH shims, the
+remote poller, and the LLM consolidator are likewise frozen
+experimental: no new features until the guard/resume wedge is proven
+in a pilot. Core is five features: hook capture, guard, resume pack,
+claims/evidence, FTS/CLI search.
 
 **What if the guard is wrong?** Probable duplicates only warn. Exact blocks
 can be overridden once, by you, from an interactive terminal; every override

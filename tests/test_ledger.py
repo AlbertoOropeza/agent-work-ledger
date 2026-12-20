@@ -332,7 +332,7 @@ class TestMigrationDeleteConcurrency(LedgerTestCase):
         try:
             self.assertTrue(migrated.search("watermark"))
             version = migrated.conn.execute("PRAGMA user_version").fetchone()[0]
-            self.assertEqual(version, 3)
+            self.assertEqual(version, 4)
         finally:
             migrated.close()
 

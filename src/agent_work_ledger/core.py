@@ -455,17 +455,34 @@ class Ledger:
                   root_session_id: str | None = None,
                   agent_actor_id: str = "system",
                   payload: dict | None = None,
+                  source_event_id: str | None = None,
                   deadline_seconds: float = LONG_ATOMIC_DEADLINE_SECONDS) -> str:
+        """Single append path for events.
+
+        Idempotent when source_event_id is given: replaying the same
+        hook delivery returns the original event_id and inserts nothing.
+        ingest_seq is allocated inside the BEGIN IMMEDIATE transaction,
+        so it is strictly monotonic per database.
+        """
         event_id = new_id("evt")
         clean = redact(str(text))[:20000]
         payload_json = redact(json.dumps(payload, default=str))[:20000] if payload else None
         def insert_event() -> str:
+            if source_event_id:
+                row = self.conn.execute(
+                    "SELECT event_id FROM events WHERE source_event_id=?",
+                    (source_event_id,)).fetchone()
+                if row:
+                    return row[0]
             self.conn.execute(
                 "INSERT INTO events(event_id, task_id, user_id, session_id,"
                 " root_session_id, agent_actor_id, event_type, text,"
-                " payload_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " payload_json, created_at, ingest_seq, source_event_id)"
+                " VALUES (?,?,?,?,?,?,?,?,?, ?,"
+                " (SELECT COALESCE(MAX(ingest_seq),0)+1 FROM events), ?)",
                 (event_id, task_id, user_id, session_id, root_session_id,
-                 agent_actor_id, event_type, clean, payload_json, now_iso()))
+                 agent_actor_id, event_type, clean, payload_json, now_iso(),
+                 source_event_id))
             self.conn.execute(
                 "INSERT INTO events_fts(event_id, task_id, text) VALUES (?,?,?)",
                 (event_id, task_id, clean))
@@ -491,7 +508,7 @@ class Ledger:
         if event_types:
             query += f" AND event_type IN ({','.join('?' * len(event_types))})"
             params.extend(event_types)
-        query += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        query += " ORDER BY ingest_seq DESC, rowid DESC LIMIT ?"
         params.append(limit)
         return [dict(r) for r in self.conn.execute(query, params)]
 
@@ -1063,11 +1080,24 @@ class Ledger:
         # creating a duplicate in-flight + completed pair.
         if status in ("completed", "failed", "cancelled",
                       "completed_unclassified", "submitted"):
+            # Exact NULL matching (task_id IS ? works for NULL and value):
+            # a NULL task must not claim another task's reservation.
+            # Oldest first so parallel identical runs complete in order;
+            # expired reservations are not completable.
             row = self.conn.execute(
                 "SELECT experiment_id FROM experiments WHERE identity_hash=?"
-                " AND status='in_flight' AND (task_id IS ? OR task_id=?)"
-                " ORDER BY started_at DESC LIMIT 1",
-                (norm.identity_hash, task_id, task_id)).fetchone()
+                " AND status='in_flight' AND task_id IS ?"
+                " AND (expires_at IS NULL OR expires_at>?)"
+                " ORDER BY started_at ASC, rowid ASC LIMIT 1",
+                (norm.identity_hash, task_id, ts)).fetchone()
+            if not row and session_id:
+                row = self.conn.execute(
+                    "SELECT experiment_id FROM experiments"
+                    " WHERE identity_hash=? AND status='in_flight'"
+                    " AND session_id=?"
+                    " AND (expires_at IS NULL OR expires_at>?)"
+                    " ORDER BY started_at ASC, rowid ASC LIMIT 1",
+                    (norm.identity_hash, session_id, ts)).fetchone()
             if not row and session_id:
                 # Duplicate hook delivery (same session, same identity,
                 # same terminal outcome, recent) is idempotent.
@@ -1081,18 +1111,19 @@ class Ledger:
             if row:
                 experiment_id = row[0]
                 with self.conn:
-                    self.conn.execute(
+                    cur = self.conn.execute(
                         "UPDATE experiments SET status=?, completion_source=?,"
                         " completed_at=?, exit_code=?, outcome_class=?,"
                         " remote_system=?, remote_run_id=?,"
                         " remote_run_metadata_json=?, remote_context_json=?,"
                         " remote_state=?, run_id_extraction_failed=?,"
                         " heartbeat_at=?"
-                        " WHERE experiment_id=?",
+                        " WHERE experiment_id=? AND status='in_flight'",
                         (status, completion_source, completed_at, exit_code,
                          outcome_class, remote_system, remote_run_id, metadata,
                          json.dumps(remote_context) if remote_context else None,
                          remote_state, extraction_failed, ts, experiment_id))
+                    # cur checked below via status guard in WHERE
                     self.conn.execute(
                         "UPDATE session_pending_experiment SET claimed_at=?,"
                         " claimed_by='post_tool_use' WHERE experiment_id=?"
@@ -1106,19 +1137,23 @@ class Ledger:
             # Idempotent reservation: duplicate PreToolUse delivery (or a
             # PostToolUse with unknown exit that reached here) must not
             # create a second never-closed in_flight row.
+            # Expired reservations never dedupe a new run (no zombies);
+            # NULL task/session match only NULL, not any value.
+            self.expire_reservations()
             dup = self.conn.execute(
                 "SELECT experiment_id FROM experiments WHERE identity_hash=?"
-                " AND status='in_flight' AND (task_id IS ? OR task_id=?)"
-                " AND (session_id IS ? OR session_id=?)"
-                " ORDER BY started_at DESC LIMIT 1",
-                (norm.identity_hash, task_id, task_id,
-                 session_id, session_id)).fetchone()
+                " AND status='in_flight' AND task_id IS ?"
+                " AND session_id IS ?"
+                " AND (expires_at IS NULL OR expires_at>?)"
+                " ORDER BY started_at ASC, rowid ASC LIMIT 1",
+                (norm.identity_hash, task_id, session_id, ts)).fetchone()
             if dup:
                 return self.get_experiment(dup[0])
         expires = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
-        with self.conn:
-            self.conn.execute(
-                "INSERT INTO experiments(experiment_id, task_id, user_id,"
+        try:
+            with self.conn:
+                self.conn.execute(
+                    "INSERT INTO experiments(experiment_id, task_id, user_id,"
                 " session_id, root_session_id, agent_actor_id, command,"
                 " identity_hash, identity_json, identity_confidence, status,"
                 " completion_source, cost_class, started_at, heartbeat_at,"
@@ -1133,6 +1168,20 @@ class Ledger:
                  exit_code, outcome_class, remote_system, remote_run_id,
                  metadata, json.dumps(remote_context) if remote_context else None,
                  remote_state, extraction_failed))
+        except sqlite3.IntegrityError:
+            # Lost the in_flight reservation race (partial unique index):
+            # return the winner instead of a duplicate zombie.
+            if status != "in_flight":
+                raise
+            dup = self.conn.execute(
+                "SELECT experiment_id FROM experiments WHERE identity_hash=?"
+                " AND status='in_flight' AND task_id IS ?"
+                " AND session_id IS ?"
+                " ORDER BY started_at ASC, rowid ASC LIMIT 1",
+                (norm.identity_hash, task_id, session_id)).fetchone()
+            if not dup:
+                raise
+            return self.get_experiment(dup[0])
         experiment = self.get_experiment(experiment_id)
         if status == "in_flight":
             self.transition_linked_claims(command, experiment)
@@ -1178,18 +1227,23 @@ class Ledger:
         ts = now_iso()
         # Read first: the common no-expired-reservations path must not
         # take a write lock on every guard check under contention.
+        # NULL expires_at (legacy rows) expires 30m after start, never
+        # lives forever as a zombie reservation.
+        stale_before = (datetime.now(timezone.utc)
+                        - timedelta(minutes=30)).isoformat()
+        cond = ("status='in_flight' AND ((expires_at IS NOT NULL"
+                " AND expires_at<?) OR (expires_at IS NULL"
+                " AND started_at IS NOT NULL AND started_at<?))")
         exists = self.conn.execute(
-            "SELECT 1 FROM experiments WHERE status='in_flight'"
-            " AND expires_at IS NOT NULL AND expires_at<? LIMIT 1",
-            (ts,)).fetchone()
+            f"SELECT 1 FROM experiments WHERE {cond} LIMIT 1",
+            (ts, stale_before)).fetchone()
         if not exists:
             return 0
         def expire() -> int:
             cur = self.conn.execute(
                 "UPDATE experiments SET status='abandoned',"
                 " abandoned_reason='reservation TTL expired'"
-                " WHERE status='in_flight' AND expires_at IS NOT NULL"
-                " AND expires_at<?", (ts,))
+                f" WHERE {cond}", (ts, stale_before))
             return cur.rowcount
         return self._atomic_write(expire, deadline_seconds=deadline_seconds)
 
@@ -1401,6 +1455,38 @@ class Ledger:
                                "reason": "one-time user override consumed",
                                "override_consumed": True})
             decision["reason"] += "; override token invalid, expired, used, or bound to another identity/task"
+        if decision["decision"] == "block":
+            # Value blocked attempts at prior-run cost for pilot metrics;
+            # otherwise guard-on shows zero duplicates by construction.
+            prior_duration = None
+            try:
+                if prior.get("started_at") and prior.get("completed_at"):
+                    prior_duration = round((
+                        datetime.fromisoformat(prior["completed_at"])
+                        - datetime.fromisoformat(prior["started_at"])
+                    ).total_seconds(), 3)
+            except ValueError:
+                prior_duration = None
+            decision["prior_cost_class"] = prior.get("cost_class")
+            decision["prior_duration_seconds"] = prior_duration
+            try:
+                self.add_event(
+                    "guard_blocked_attempt",
+                    f"Blocked duplicate attempt: {command} "
+                    f"(prior {prior['experiment_id']}, "
+                    f"cost_class={prior.get('cost_class')}, "
+                    f"prior_duration_s={prior_duration})",
+                    task_id=task_id, user_id=user_id,
+                    root_session_id=root_session_id,
+                    payload={"prior_experiment_id": prior["experiment_id"],
+                             "prior_status": prior["status"],
+                             "prior_cost_class": prior.get("cost_class"),
+                             "prior_duration_seconds": prior_duration,
+                             "identity_hash": norm.identity_hash},
+                    deadline_seconds=guard_deadline_seconds)
+            except sqlite3.OperationalError as exc:
+                if not self._is_sqlite_locked(exc):
+                    raise
         return finish(decision)
 
     def create_pending(self, experiment_id: str, identity_hash: str,
@@ -1540,7 +1626,8 @@ class Ledger:
             counts[table] = self.conn.execute(
                 f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         metrics = {}
-        for event_type in ("guard_block", "guard_warn", "guard_override",
+        for event_type in ("guard_block", "guard_blocked_attempt",
+                           "guard_warn", "guard_override",
                            "degraded_coverage", "kill_switch_on"):
             metrics[event_type] = self.conn.execute(
                 "SELECT COUNT(*) FROM events WHERE event_type=?",

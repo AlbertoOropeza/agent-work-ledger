@@ -309,7 +309,7 @@ class TestMigrationDoctor(HardeningCase):
         try:
             version = migrated.conn.execute(
                 "PRAGMA user_version").fetchone()[0]
-            self.assertEqual(version, 3)
+            self.assertEqual(version, 4)
             cols = [r[1] for r in migrated.conn.execute(
                 "PRAGMA table_info(claim_versions)")]
             self.assertIn("evidence_experiment_id", cols)

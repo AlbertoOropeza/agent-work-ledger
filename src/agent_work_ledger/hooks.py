@@ -69,6 +69,11 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         (session_id,)).fetchone()
     family_root = row[0] if row and row[0] else session_id
     kill = ledger.kill_switch_on
+    # Idempotency key only when the harness supplies a stable delivery id;
+    # identical repeated prompts without one are legitimate new events.
+    _src = (payload.get("source_event_id") or payload.get("event_id")
+            or payload.get("tool_use_id") or payload.get("uuid"))
+    source_event_id = f"{event}:{session_id}:{_src}" if _src else None
     if task_info.get("ambiguous") and event not in ("SessionStart", "PostCompact"):
         # Never attach work to a guessed task.
         if event == "PreToolUse":
@@ -165,7 +170,8 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         if decision["decision"] == "block":
             _add_event(ledger, "guard_block",
                              f"Blocked duplicate: {command} ({decision['reason']})",
-                             task_id=task_id, session_id=session_id)
+                             task_id=task_id, session_id=session_id,
+                             source_event_id=source_event_id)
             return {"hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",

@@ -252,25 +252,13 @@ class TestEndToEnd(unittest.TestCase):
         # search, kill switch, retention, status JSON, writer
         r = run_cli(["search", "watermark", "--json"], proj, env)
         self.assertTrue(parse_json(self, r, "cli"))
+        # Writer daemon is frozen: CLI start refuses without explicit
+        # experimental opt-in; status/stop remain available.
         r = run_cli(["writer", "start", "--json"], proj, env)
         started = parse_json(self, r, "writer start")
-        self.assertTrue(started["running"], started)
-        try:
-            # Status is an idempotent read: bounded retry absorbs daemon
-            # startup scheduling jitter without masking a dead writer.
-            import time as _time
-            deadline = _time.time() + 5
-            while True:
-                r = run_cli(["writer", "status", "--json"], proj, env)
-                if parse_json(self, r, "writer status")["running"]:
-                    break
-                if _time.time() >= deadline:
-                    self.fail(f"writer status never running: {r.stdout!r} "
-                              f"stderr={r.stderr!r}")
-                _time.sleep(0.1)
-        finally:
-            r = run_cli(["writer", "stop", "--json"], proj, env)
-            self.assertTrue(parse_json(self, r, "writer stop")["stopped"])
+        self.assertTrue(started["frozen"], started)
+        r = run_cli(["writer", "status", "--json"], proj, env)
+        self.assertFalse(parse_json(self, r, "writer status")["running"])
         run_cli(["kill-switch", "on"], proj, env)
         out = hook({"hook_event_name": "SessionStart", "session_id": "s3"})
         self.assertEqual(out, {})
