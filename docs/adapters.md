@@ -6,18 +6,20 @@ breaks another: Claude Code hooks are unchanged (`ledger hook`, default
 same canonical hook payload (`src/agent_work_ledger/adapters.py`).
 
 > Status (honest): **OpenCode is live-validated** (real sessions, real
-> plugin bugs found and fixed). **Claude Code hooks are not yet
-> live-validated** on a maintainer machine — do not claim "supported"
-> until PreToolUse deny, PostToolUse capture, and SessionStart resume
-> injection are confirmed live. **Cline is simulated fixtures only**
-> and is demoted/frozen first among adapters. Adapters fail open.
+> plugin bugs found and fixed). **Claude Code hooks are live-validated
+> against Claude Code 2.1.354 with a local mock Anthropic endpoint**
+> (2026-12-21: Bash success/failure, duplicate guard warning, Write,
+> SessionEnd, status/search/resume); validation against a real local
+> model backend (Genie/Qwen4) is still pending. **Cline is simulated
+> fixtures only** and is demoted/frozen first among adapters. Adapters
+> fail open.
 >
 > Capability matrix (can block? exit code? stable IDs?):
 >
 > | Adapter | Status | Can block | Exit code | Stable session/tool IDs |
 > |---|---|---|---|---|
 > | OpenCode | live-validated, experimental | yes (throw) | **no** (completed_unclassified) | session yes, tool id best-effort |
-> | Claude Code | implemented, **not live-validated** | designed (deny) | designed | designed |
+> | Claude Code | live-validated vs mock endpoint, local-model pending | yes (deny) | yes (success inferred when absent) | session yes |
 > | Cline | simulated, frozen | designed (cancel = whole task) | unknown | unknown |
 
 ## Compatibility matrix
@@ -30,7 +32,8 @@ same canonical hook payload (`src/agent_work_ledger/adapters.py`).
 | Prompt markers `/decision` etc. | UserPromptSubmit | UserPromptSubmit hook | chat.message |
 | Guard block before shell | PreToolUse deny | PreToolUse `{"cancel": true}` | tool.execute.before throws |
 | Record result after shell | PostToolUse | PostToolUse hook | tool.execute.after |
-| Compaction | Pre/PostCompact | PreCompact hook | session.compacted |
+| Compaction | PreCompact checkpoint; SessionStart `compact` reinjects reduced index; PostCompact records completion | PreCompact hook | session.compacted |
+| Session end | SessionEnd | TaskComplete/TaskCancel | session.idle/deleted |
 | Shared DB / cross-agent duplicate block | yes | yes | yes |
 
 ## Cline install

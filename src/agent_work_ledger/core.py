@@ -270,6 +270,12 @@ class Ledger:
                  actor_type, agent_actor_id, now_iso()))
         return session_id
 
+    def end_session(self, session_id: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE sessions SET ended_at=? WHERE session_id=?"
+                " AND ended_at IS NULL", (now_iso(), session_id))
+
     def create_task(self, title: str, objective: str | None = None,
                     user_id: str = DEFAULT_USER, status: str = "active",
                     repo_path: str | None = None, branch: str | None = None,
@@ -373,6 +379,25 @@ class Ledger:
             return {"task_id": ids[0], "ambiguous": False, "candidates": ids}
         if len(ids) > 1:
             return {"task_id": None, "ambiguous": True, "candidates": ids}
+        # Reuse the provisional default task for this repo: creating a
+        # fresh one per hook call fragments events/experiments across
+        # tasks and prevents PostToolUse closing PreToolUse reservations
+        # (live Claude Code harness, 2026-12-21).
+        prov = [dict(r) for r in self.conn.execute(
+            "SELECT * FROM tasks WHERE status='provisional'"
+            " ORDER BY updated_at DESC")]
+        if cwd:
+            scoped = [t for t in prov
+                      if self._repo_matches(t.get("repo_path"), cwd)]
+            if scoped:
+                return {"task_id": scoped[0]["task_id"],
+                        "ambiguous": False,
+                        "candidates": [scoped[0]["task_id"]],
+                        "provisional": True}
+        elif len(prov) == 1:
+            return {"task_id": prov[0]["task_id"], "ambiguous": False,
+                    "candidates": [prov[0]["task_id"]],
+                    "provisional": True}
         provisional = self.create_task("Default task", status="provisional",
                                        repo_path=cwd, branch=branch)
         return {"task_id": provisional, "ambiguous": False,

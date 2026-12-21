@@ -54,6 +54,48 @@ class TestDogfoodFixes(Phase23Case):
         pack = build_resume_pack(self.ledger, self.task)
         self.assertNotIn("In-flight", pack)
 
+    def test_claude_code_success_without_exit_code_closes_reservation(self):
+        # Live Claude Code 2.1.354 Bash success: stdout/stderr/
+        # interrupted, no exit_code field.
+        payload = {"hook_event_name": "PreToolUse", "session_id": "s-cc",
+                   "cwd": self.tmp.name, "task_id": self.task,
+                   "tool_name": "Bash",
+                   "tool_input": {"command": "echo ledger-marker"}}
+        handle_hook(payload, self.ledger)
+        handle_hook({**payload, "hook_event_name": "PostToolUse",
+                     "tool_response": {"stdout": "ledger-marker\n",
+                                       "stderr": "",
+                                       "interrupted": False}},
+                    self.ledger)
+        exps = self.ledger.list_experiments(task_id=self.task)
+        self.assertEqual(len(exps), 1)
+        self.assertEqual(exps[0]["status"], "completed")
+        self.assertEqual(exps[0]["exit_code"], 0)
+        handle_hook({"hook_event_name": "SessionEnd",
+                     "session_id": "s-cc", "cwd": self.tmp.name,
+                     "task_id": self.task}, self.ledger)
+        row = self.ledger.conn.execute(
+            "SELECT ended_at FROM sessions WHERE session_id='s-cc'"
+        ).fetchone()
+        self.assertIsNotNone(row[0])
+
+    def test_provisional_default_task_reused_across_hooks(self):
+        with self.ledger.conn:
+            self.ledger.conn.execute(
+                "UPDATE tasks SET status='archived' WHERE task_id=?",
+                (self.task,))
+        with tempfile.TemporaryDirectory() as other, \
+                tempfile.TemporaryDirectory() as another:
+            first = self.ledger.resolve_task_info(cwd=other)
+            second = self.ledger.resolve_task_info(cwd=other)
+            self.assertEqual(first["task_id"], second["task_id"])
+            self.assertTrue(second.get("provisional"))
+            # Folder switching must not reuse another repo's provisional.
+            switched = self.ledger.resolve_task_info(cwd=another)
+            self.assertNotEqual(first["task_id"], switched["task_id"])
+            back = self.ledger.resolve_task_info(cwd=other)
+            self.assertEqual(first["task_id"], back["task_id"])
+
     def test_config_parser_matchers_and_claim_tests(self):
         cfg = parse_ledger_yaml(
             "project: demo\nmatchers:\n  - test_x\nclaim_tests:\n"
@@ -103,6 +145,11 @@ class TestPhase2Resume(Phase23Case):
         self.assertIn("task index", ctx)
         self.assertIn(self.task, ctx)
         self.assertIn(other, ctx)
+        result = handle_hook({"hook_event_name": "UserPromptSubmit",
+                              "session_id": "s1", "cwd": self.tmp.name,
+                              "prompt": "continue"}, self.ledger)
+        self.assertEqual(result["hookSpecificOutput"]["hookEventName"],
+                         "UserPromptSubmit")
 
     def test_unknown_remote_aging_and_reduced_index(self):
         exp = self.ledger.record_experiment(
@@ -121,9 +168,20 @@ class TestPhase2Resume(Phase23Case):
         self.assertIn("In-flight/submitted", reduced)
 
     def test_postcompact_reduced_index(self):
+        # Claude Code PostCompact is side-effect only; reinjection happens
+        # through SessionStart source=compact. Adapter-translated events
+        # still receive the reduced index as additionalContext.
         result = handle_hook({"hook_event_name": "PostCompact",
                               "session_id": "s1", "cwd": self.tmp.name,
                               "task_id": self.task}, self.ledger)
+        self.assertEqual(result, {})
+        result = handle_hook({"hook_event_name": "PostCompact",
+                              "session_id": "opencode:s1",
+                              "cwd": self.tmp.name,
+                              "task_id": self.task,
+                              "agent_actor_id": "opencode"}, self.ledger)
+        self.assertEqual(result["hookSpecificOutput"]["hookEventName"],
+                         "PostCompact")
         ctx = result["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Ledger index", ctx)
         self.assertIn("Run late-partition test", ctx)

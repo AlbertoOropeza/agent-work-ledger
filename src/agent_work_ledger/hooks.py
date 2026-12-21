@@ -25,8 +25,8 @@ def _add_event(ledger: Ledger, *args, **kwargs) -> str:
     return ledger.add_event(*args, **kwargs)
 
 
-def _context(text: str) -> dict:
-    return {"hookSpecificOutput": {"hookEventName": "SessionStart",
+def _context(text: str, event_name: str = "SessionStart") -> dict:
+    return {"hookSpecificOutput": {"hookEventName": event_name,
                                    "additionalContext": text}}
 
 
@@ -84,7 +84,8 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                     f"resolution, candidates={task_info['candidates']}. "
                     "Set LEDGER_TASK_ID; experiment not recorded."}}
         if event == "UserPromptSubmit":
-            return _context(build_task_index(ledger, task_info["candidates"]))
+            return _context(build_task_index(ledger, task_info["candidates"]),
+                            "UserPromptSubmit")
         task_id = None
 
     if event == "SessionStart":
@@ -219,6 +220,17 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
                     exit_code = None
         if event == "PostToolUseFailure" and exit_code is None:
             exit_code = 1
+        if event == "PostToolUse" and exit_code is None and \
+                isinstance(tool_response, dict) and \
+                "interrupted" in tool_response and \
+                payload.get("agent_actor_id") not in ("cline", "opencode"):
+            # Claude Code Bash success responses carry stdout/stderr/
+            # interrupted, no exit_code. PostToolUse (vs Failure) is the
+            # success signal; without this the PreToolUse reservation
+            # never closes and a duplicate in_flight is created. Scoped
+            # to the Claude shape so OpenCode/Cline adapter events with
+            # unknown exit codes stay completed_unclassified.
+            exit_code = 1 if tool_response.get("interrupted") else 0
         if tool_name == "Bash" and tool_input.get("command"):
             if kill and not ledger.observe_only:
                 return {}
@@ -255,11 +267,24 @@ def _handle(payload: dict, ledger: Ledger) -> dict:
         return {}
 
     if event == "PostCompact":
+        _add_event(ledger, "compaction_completed",
+                   "PostCompact completed; Claude Code reinjects via "
+                   "SessionStart source=compact",
+                   task_id=task_id, session_id=session_id)
         if kill:
             return {}
-        return _context(build_reduced_index(ledger, task_id))
+        # Claude Code PostCompact is side-effect only: additionalContext
+        # is not a documented decision field there. SessionStart with
+        # source=compact performs reinjection. Cline/OpenCode adapters
+        # translate their compacted event into this canonical event and
+        # do consume additionalContext, so preserve it for them.
+        if payload.get("agent_actor_id") in ("cline", "opencode"):
+            return _context(build_reduced_index(ledger, task_id),
+                            "PostCompact")
+        return {}
 
     if event == "SessionEnd":
+        ledger.end_session(session_id)
         _add_event(ledger, "session_end", f"Session {session_id} ended",
                          task_id=task_id, session_id=session_id)
         return {}

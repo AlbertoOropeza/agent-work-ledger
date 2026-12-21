@@ -242,6 +242,9 @@ class TestEndToEnd(unittest.TestCase):
         # compaction + session 2 resume
         hook({"hook_event_name": "PreCompact", "session_id": "s1"})
         out = hook({"hook_event_name": "PostCompact", "session_id": "s1"})
+        self.assertEqual(out, {})
+        out = hook({"hook_event_name": "SessionStart", "session_id": "s1",
+                    "source": "compact"})
         self.assertIn("Ledger index", json.dumps(out))
         out = hook({"hook_event_name": "SessionStart", "session_id": "s2",
                     "source": "resume"})

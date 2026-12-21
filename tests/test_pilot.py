@@ -36,6 +36,7 @@ class PilotTest(unittest.TestCase):
         self.assertIn("declared_paths", (self.project / ".ledger.yaml").read_text())
         settings = json.loads((self.project / ".claude" / "settings.json").read_text())
         self.assertIn("PreToolUse", settings["hooks"])
+        self.assertIn("SessionEnd", settings["hooks"])
         self.assertTrue((self.project / ".mcp.json").exists())
         again = setup_project(self.ledger, "claude", self.project)
         self.assertEqual(result["task_id"], again["task_id"])

@@ -70,6 +70,7 @@ def _claude_hooks() -> dict:
                                     "command": "ledger hook"}]}],
         "PostToolUseFailure": bash,
         "PreCompact": hook,
+        "SessionEnd": hook,
     }}
 
 
