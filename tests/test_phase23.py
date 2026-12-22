@@ -320,6 +320,47 @@ class TestPhase3Guard(Phase23Case):
         status = self.ledger.status(self.task)
         self.assertGreaterEqual(status["metrics"]["degraded_coverage"], 1)
 
+    def test_guard_allows_verification_rerun_after_edit(self):
+        # A/B task01: `python3 -m unittest -v` names no files, so code
+        # identity is unchanged by the fix edit; guard must not block
+        # the legitimate post-edit verification rerun.
+        cmd = "python3 -m unittest -v"
+        self.ledger.record_experiment(cmd, task_id=self.task,
+                                      session_id="s1", exit_code=1,
+                                      cwd=self.tmp.name)
+        blocked = self.ledger.check_experiment(
+            cmd, task_id=self.task, cwd=self.tmp.name)
+        self.assertEqual(blocked["decision"], "block")
+        handle_hook({"hook_event_name": "PostToolUse", "session_id": "s2",
+                     "cwd": self.tmp.name, "task_id": self.task,
+                     "tool_name": "Edit",
+                     "tool_input": {"file_path": "pagination.py"}},
+                    self.ledger)
+        allowed = self.ledger.check_experiment(
+            cmd, task_id=self.task, cwd=self.tmp.name)
+        self.assertEqual(allowed["decision"], "allow")
+        self.assertIn("intervening file edit", allowed["reason"])
+        # A fresh failure on the rerun re-arms the guard: no further
+        # edit, exact repeat blocks again.
+        self.ledger.record_experiment(cmd, task_id=self.task,
+                                      session_id="s2", exit_code=1,
+                                      cwd=self.tmp.name)
+        rearmed = self.ledger.check_experiment(
+            cmd, task_id=self.task, cwd=self.tmp.name)
+        self.assertEqual(rearmed["decision"], "block")
+
+    def test_guard_edit_in_other_task_does_not_allow_rerun(self):
+        cmd = "python3 -m unittest -v"
+        self.ledger.record_experiment(cmd, task_id=self.task,
+                                      session_id="s1", exit_code=1,
+                                      cwd=self.tmp.name)
+        other = self.ledger.create_task("Other", repo_path="/elsewhere")
+        self.ledger.add_event("file_edit", "Edit other.py",
+                              task_id=other, session_id="s9")
+        decision = self.ledger.check_experiment(
+            cmd, task_id=self.task, cwd=self.tmp.name)
+        self.assertEqual(decision["decision"], "block")
+
     def test_completed_unclassified_policy(self):
         self.ledger.record_experiment("pytest test_x.py -q", task_id=self.task,
                                       exit_code=137, cwd=self.tmp.name)

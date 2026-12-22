@@ -1422,8 +1422,28 @@ class Ledger:
         base["prior_status"] = prior["status"]
         base["prior_outcome"] = prior["outcome_class"]
 
+        # A verification rerun after an intervening file edit is a new
+        # experiment even when the command names no files (e.g.
+        # `python3 -m unittest -v`), so code identity cannot change.
+        # Edit hooks record file_edit events scoped to the task; an edit
+        # after the prior run completed re-arms only via a new failure.
+        edit_since_prior = False
+        if prior["status"] in ("completed", "failed",
+                               "completed_unclassified"):
+            prior_ts = prior.get("completed_at") or prior.get("started_at")
+            if prior_ts:
+                edit_since_prior = self.conn.execute(
+                    "SELECT 1 FROM events WHERE event_type='file_edit'"
+                    " AND created_at>? AND (task_id IS ? OR task_id IS ?)"
+                    " LIMIT 1",
+                    (prior_ts, task_id, prior.get("task_id"))).fetchone() \
+                    is not None
         decision = None
-        if prior["status"] in ("in_flight", "submitted"):
+        if edit_since_prior:
+            decision = {**base, "decision": "allow",
+                    "reason": "rerun after intervening file edit since "
+                              f"prior experiment {prior['experiment_id']}"}
+        elif prior["status"] in ("in_flight", "submitted"):
             same_family = (root_session_id is not None
                            and prior["root_session_id"] == root_session_id)
             same_task = task_id is not None and prior["task_id"] == task_id
