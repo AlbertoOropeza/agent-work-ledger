@@ -1,0 +1,46 @@
+{
+  "tasks": 50,
+  "ledger_success": 50,
+  "control_success": 48,
+  "success_pp": 4.0,
+  "discordant_ledger_only": 2,
+  "discordant_control_only": 0,
+  "mcnemar_exact_p": 0.5,
+  "success_pp_ci95": [
+    0.0,
+    10.0
+  ],
+  "ledger_repeats": 3,
+  "control_repeats": 7,
+  "repeats_diff_ci95": [
+    -10,
+    2
+  ],
+  "ledger_t2_median": 117.6,
+  "control_t2_median": 212.05,
+  "t2_median_ratio": 0.5545861825041263,
+  "t2_ratio_ci95": [
+    0.391,
+    0.728
+  ],
+  "ledger_t_total": 14638.8,
+  "control_t_total": 18315.0,
+  "ledger_tools": 834,
+  "control_tools": 1053,
+  "ledger_pre_edit": 102,
+  "control_pre_edit": 160,
+  "ledger_regressions": 0,
+  "control_regressions": 0,
+  "resume": {
+    "tasks": 12,
+    "success": 11,
+    "repeats": 2,
+    "t2_median": 235.14999999999998
+  },
+  "guard": {
+    "tasks": 12,
+    "success": 10,
+    "repeats": 0,
+    "t2_median": 295.15
+  }
+}

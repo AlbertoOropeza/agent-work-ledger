@@ -28,6 +28,16 @@ Linux / macOS / Windows.
 
 ---
 
+## Evaluation
+
+A/B tests across fresh-session boundaries (local Qwen4-35B-A3B via Claude
+Code; 10 tasks/arm, then 50 tasks/arm) found **efficiency and less
+repetition, not proven higher success**: in the 50-task test, success was
+ledger 50/50 vs control 48/50 (ceiling), repeated errors 3 vs 7, and
+session-2 median time 117.6s vs 212.1s under parallel load. Full report,
+pre-registrations, and sanitized results:
+[docs/evaluations/ledger-ab-2026-12](docs/evaluations/ledger-ab-2026-12/README.md).
+
 ## 60-second start
 
 ```bash

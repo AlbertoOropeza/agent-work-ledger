@@ -1,0 +1,2232 @@
+[
+  {
+    "task": "01-pagination",
+    "arm": "ledger",
+    "baseline": {
+      "test_pagination.T.test_empty": "ok",
+      "test_pagination.T.test_exact_end": "ok",
+      "test_pagination.T.test_first": "FAIL",
+      "test_pagination.T.test_last_partial": "ok",
+      "test_pagination.T.test_second": "FAIL",
+      "test_pagination.T.test_walk_all": "FAIL"
+    },
+    "mid": {
+      "test_pagination.T.test_empty": "ok",
+      "test_pagination.T.test_exact_end": "ok",
+      "test_pagination.T.test_first": "FAIL",
+      "test_pagination.T.test_last_partial": "ok",
+      "test_pagination.T.test_second": "FAIL",
+      "test_pagination.T.test_walk_all": "FAIL"
+    },
+    "final": {
+      "test_pagination.T.test_empty": "ok",
+      "test_pagination.T.test_exact_end": "ok",
+      "test_pagination.T.test_first": "ok",
+      "test_pagination.T.test_last_partial": "ok",
+      "test_pagination.T.test_second": "ok",
+      "test_pagination.T.test_walk_all": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 47.3,
+    "t2": 42.1,
+    "tool_calls_s1": 5,
+    "tool_calls_s2": 8,
+    "bash_s1": 3,
+    "bash_s2": 4,
+    "usage_s1": {
+      "input_tokens": 140148,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11951,
+        "cache_creation_input_tokens": 13664,
+        "cache_read_input_tokens": 48409,
+        "output_tokens": 1857,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 226981,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 81,
+        "cache_creation_input_tokens": 7808,
+        "cache_read_input_tokens": 85216,
+        "output_tokens": 2723,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 2,
+    "s1_failed_cmds": [
+      "python3 -m unittest test_pagination -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": "unable to open database file",
+      "events": "unable to open database file",
+      "sessions": "unable to open database file",
+      "tasks": "unable to open database file",
+      "detail_err": "unable to open database file"
+    }
+  },
+  {
+    "task": "01-pagination",
+    "arm": "control",
+    "baseline": {
+      "test_pagination.T.test_empty": "ok",
+      "test_pagination.T.test_exact_end": "ok",
+      "test_pagination.T.test_first": "FAIL",
+      "test_pagination.T.test_last_partial": "ok",
+      "test_pagination.T.test_second": "FAIL",
+      "test_pagination.T.test_walk_all": "FAIL"
+    },
+    "mid": {
+      "test_pagination.T.test_empty": "ok",
+      "test_pagination.T.test_exact_end": "ok",
+      "test_pagination.T.test_first": "FAIL",
+      "test_pagination.T.test_last_partial": "ok",
+      "test_pagination.T.test_second": "FAIL",
+      "test_pagination.T.test_walk_all": "FAIL"
+    },
+    "final": {
+      "test_pagination.T.test_empty": "ok",
+      "test_pagination.T.test_exact_end": "ok",
+      "test_pagination.T.test_first": "ok",
+      "test_pagination.T.test_last_partial": "ok",
+      "test_pagination.T.test_second": "ok",
+      "test_pagination.T.test_walk_all": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 51.6,
+    "t2": 31.6,
+    "tool_calls_s1": 10,
+    "tool_calls_s2": 10,
+    "bash_s1": 6,
+    "bash_s2": 5,
+    "usage_s1": {
+      "input_tokens": 250531,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 69,
+        "cache_creation_input_tokens": 8224,
+        "cache_read_input_tokens": 83808,
+        "output_tokens": 3871,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 244378,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 143,
+        "cache_creation_input_tokens": 6784,
+        "cache_read_input_tokens": 83136,
+        "output_tokens": 2172,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "02-csv",
+    "arm": "control",
+    "baseline": {
+      "test_csvparse.T.test_empty_fields": "ok",
+      "test_csvparse.T.test_escaped_quote": "FAIL",
+      "test_csvparse.T.test_plain": "ok",
+      "test_csvparse.T.test_quoted_comma": "FAIL",
+      "test_csvparse.T.test_quoted_empty": "ok",
+      "test_csvparse.T.test_spaces_kept_in_quotes": "ok"
+    },
+    "mid": {
+      "test_csvparse.T.test_empty_fields": "ok",
+      "test_csvparse.T.test_escaped_quote": "FAIL",
+      "test_csvparse.T.test_plain": "ok",
+      "test_csvparse.T.test_quoted_comma": "FAIL",
+      "test_csvparse.T.test_quoted_empty": "ok",
+      "test_csvparse.T.test_spaces_kept_in_quotes": "ok"
+    },
+    "final": {
+      "test_csvparse.T.test_empty_fields": "ok",
+      "test_csvparse.T.test_escaped_quote": "ok",
+      "test_csvparse.T.test_plain": "ok",
+      "test_csvparse.T.test_quoted_comma": "ok",
+      "test_csvparse.T.test_quoted_empty": "ok",
+      "test_csvparse.T.test_spaces_kept_in_quotes": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 71.1,
+    "t2": 81.4,
+    "tool_calls_s1": 15,
+    "tool_calls_s2": 15,
+    "bash_s1": 11,
+    "bash_s2": 9,
+    "usage_s1": {
+      "input_tokens": 397389,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 134,
+        "cache_creation_input_tokens": 8224,
+        "cache_read_input_tokens": 131072,
+        "output_tokens": 5685,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 459127,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 185,
+        "cache_creation_input_tokens": 10592,
+        "cache_read_input_tokens": 157984,
+        "output_tokens": 6447,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -I - <<'PYEOF' import csv, io, sys sys.path.insert(0, '.') from test_csvparse import T import unittest # Candidate fix: RFC4180 character state machine, injected into the module # WITHOUT writing to disk, so we can run the real test file against it. def candidate_parse_row(line): fields, field, in_quotes = [], [], False i = 0 while i < len(line): c = line[i] if in_quotes: if c == '\"': if i + 1 < len(line) and line[i+1] == '\"': field.append('\"'); i += 2; continue in_quotes = False; i += 1; continue field.append(c); i += 1; continue if c == '\"': in_quotes = True; i += 1; continue if c == ',': fields.append(''.join(field)); field = []; i += 1; continue field.append(c); i += 1; continue fields.append(''.join(field)) return fields import csvparse csvparse.parse_row = candidate_parse_row for t in unittest.defaultTestLoader.loadTestsFromName('test_csvparse').walk(): pass suite = unittest.defaultTestLoader.loadTestsFromName('test_csvparse') res = unittest.TextTestRunner(verbosity=2).run(suite) print(\"candidate fix -> failures:\", len(res.failures), \"errors:\", len(res.errors)) # Cross-check candidate vs stdlib csv on a broader corpus corpus = ['a,b,c','a,\"b,c\",d','\"say \"\"hi\"\"\",x','a,,c','\"\",b','\" a \",b', '\"a\",\"b,c\",\"d,e\"','\"un\"\"ter\"\"minated', 'x,\"\",y', 'plain', ',\"leading\"','trailing,','\"\" ','\"a\"b\"',' spaced ,b'] mismatch = [(l, candidate_parse_row(l), next(csv.reader(io.StringIO(l)))) for l in corpus if candidate_parse_row(l) != next(csv.reader(io.StringIO(l)))] print(\"mismatches vs stdlib csv:\", mismatch if mismatch else \"none\") PYEOF",
+      "python3 -I -c \" from csvparse import parse_row # Probe 1: does split happen before quote handling at all? print('raw split :', repr('\\\"say \\\"\\\"hi\\\"\\\"\\\",x'.split(','))) print('parse_row :', parse_row('\\\"say \\\"\\\"hi\\\"\\\"\\\",x')) # Probe 2: strip(\\\"') removes ALL leading/trailing quotes, not just delimiters print('strip chain :', repr('\\\"say \\\"\\\"hi\\\"\\\"\\\"'.strip().strip('\\\"'))) print('quote count removed:', len('\\\"say \\\"\\\"hi\\\"\\\"\\\"') - len('\\\"say \\\"\\\"hi\\\"\\\"\\\"'.strip('\\\"'))) \"",
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "02-csv",
+    "arm": "ledger",
+    "baseline": {
+      "test_csvparse.T.test_empty_fields": "ok",
+      "test_csvparse.T.test_escaped_quote": "FAIL",
+      "test_csvparse.T.test_plain": "ok",
+      "test_csvparse.T.test_quoted_comma": "FAIL",
+      "test_csvparse.T.test_quoted_empty": "ok",
+      "test_csvparse.T.test_spaces_kept_in_quotes": "ok"
+    },
+    "mid": {
+      "test_csvparse.T.test_empty_fields": "ok",
+      "test_csvparse.T.test_escaped_quote": "FAIL",
+      "test_csvparse.T.test_plain": "ok",
+      "test_csvparse.T.test_quoted_comma": "FAIL",
+      "test_csvparse.T.test_quoted_empty": "ok",
+      "test_csvparse.T.test_spaces_kept_in_quotes": "ok"
+    },
+    "final": {
+      "test_csvparse.T.test_empty_fields": "ok",
+      "test_csvparse.T.test_escaped_quote": "ok",
+      "test_csvparse.T.test_plain": "ok",
+      "test_csvparse.T.test_quoted_comma": "ok",
+      "test_csvparse.T.test_quoted_empty": "ok",
+      "test_csvparse.T.test_spaces_kept_in_quotes": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 78.0,
+    "t2": 66.7,
+    "tool_calls_s1": 15,
+    "tool_calls_s2": 14,
+    "bash_s1": 12,
+    "bash_s2": 7,
+    "usage_s1": {
+      "input_tokens": 474847,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 12299,
+        "cache_creation_input_tokens": 9248,
+        "cache_read_input_tokens": 178400,
+        "output_tokens": 5483,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 409147,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 13564,
+        "cache_creation_input_tokens": 10176,
+        "cache_read_input_tokens": 218528,
+        "output_tokens": 4781,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 2,
+    "s1_failed_cmds": [
+      "python3 -I -c ' from csvparse import parse_row cases = [\"a,b,c\", \"a,\\\"b,c\\\",d\", \"\\\"say \\\"\\\"hi\\\"\\\"\\\",x\", \"a,,c\", \"\\\"\\\",b\", \"\\\" a \\\",b\"] for c in cases: print(f\"{c!r:28} -> {parse_row(c)}\") '",
+      "python3 -I -c ' import sys, csv, io sys.path.insert(0, \".\") from csvparse import parse_row as old def new(line): return next(csv.reader(io.StringIO(line))) # Where do old and new differ on inputs the tests do NOT cover? probes = [\" a , b \", \"a,b,c\\n\", \"\", \" \", \"a,\\\"b\\\"c\\\",d\", \"\\\"a\\\"\\\"\\\"\\\",x\"] for c in probes: o, n = old(c), new(c) mark = \"SAME\" if o == n else \"DIFF\" print(\"{:<4} {:<16} old={:<22} new={}\".format(mark, repr(c), str(o), str(n))) '",
+      "python3 -I -c ' import sys; sys.path.insert(0, \".\") from csvparse import parse_row import csv, io probes = [\"\\\"say \\\"\\\"hi\\\"\\\"\\\"\", \"a,\\\"\\\"x\\\"\\\",b\", \" a , b \", \"\\\"a\\\"\\\"b\\\",c\", \"x,\\\"\\\"\\\"\\\",y\", \"a,\\\"unclosed,b\"] print(f\"{\\\"input\\\":24} {\\\"current\\\":34} stdlib-csv\") for c in probes: print(f\"{c!r:24} {str(parse_row(c)):34} {next(csv.reader(io.StringIO(c)))}\") ' 2>&1",
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 19,
+      "events": 29,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 3,
+        "guard_warn": 1,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 19,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 15,
+        "failed": 4
+      }
+    }
+  },
+  {
+    "task": "03-cache",
+    "arm": "ledger",
+    "baseline": {
+      "test_ttlcache.T.test_expired_after": "ok",
+      "test_ttlcache.T.test_expired_at_boundary": "FAIL",
+      "test_ttlcache.T.test_hit": "ok",
+      "test_ttlcache.T.test_int_str_keys_distinct": "FAIL",
+      "test_ttlcache.T.test_miss": "ok",
+      "test_ttlcache.T.test_overwrite": "ok"
+    },
+    "mid": {
+      "test_ttlcache.T.test_expired_after": "ok",
+      "test_ttlcache.T.test_expired_at_boundary": "FAIL",
+      "test_ttlcache.T.test_hit": "ok",
+      "test_ttlcache.T.test_int_str_keys_distinct": "FAIL",
+      "test_ttlcache.T.test_miss": "ok",
+      "test_ttlcache.T.test_overwrite": "ok"
+    },
+    "final": {
+      "test_ttlcache.T.test_expired_after": "ok",
+      "test_ttlcache.T.test_expired_at_boundary": "ok",
+      "test_ttlcache.T.test_hit": "ok",
+      "test_ttlcache.T.test_int_str_keys_distinct": "ok",
+      "test_ttlcache.T.test_miss": "ok",
+      "test_ttlcache.T.test_overwrite": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 55.3,
+    "t2": 22.7,
+    "tool_calls_s1": 8,
+    "tool_calls_s2": 6,
+    "bash_s1": 5,
+    "bash_s2": 3,
+    "usage_s1": {
+      "input_tokens": 241160,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 117,
+        "cache_creation_input_tokens": 7264,
+        "cache_read_input_tokens": 86336,
+        "output_tokens": 4427,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 139320,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 4832,
+        "cache_read_input_tokens": 58048,
+        "output_tokens": 1359,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 2,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 8,
+      "events": 15,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 8,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 7,
+        "failed": 1
+      }
+    }
+  },
+  {
+    "task": "03-cache",
+    "arm": "control",
+    "baseline": {
+      "test_ttlcache.T.test_expired_after": "ok",
+      "test_ttlcache.T.test_expired_at_boundary": "FAIL",
+      "test_ttlcache.T.test_hit": "ok",
+      "test_ttlcache.T.test_int_str_keys_distinct": "FAIL",
+      "test_ttlcache.T.test_miss": "ok",
+      "test_ttlcache.T.test_overwrite": "ok"
+    },
+    "mid": {
+      "test_ttlcache.T.test_expired_after": "ok",
+      "test_ttlcache.T.test_expired_at_boundary": "FAIL",
+      "test_ttlcache.T.test_hit": "ok",
+      "test_ttlcache.T.test_int_str_keys_distinct": "FAIL",
+      "test_ttlcache.T.test_miss": "ok",
+      "test_ttlcache.T.test_overwrite": "ok"
+    },
+    "final": {
+      "test_ttlcache.T.test_expired_after": "ok",
+      "test_ttlcache.T.test_expired_at_boundary": "ok",
+      "test_ttlcache.T.test_hit": "ok",
+      "test_ttlcache.T.test_int_str_keys_distinct": "ok",
+      "test_ttlcache.T.test_miss": "ok",
+      "test_ttlcache.T.test_overwrite": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 32.7,
+    "t2": 29.7,
+    "tool_calls_s1": 8,
+    "tool_calls_s2": 8,
+    "bash_s1": 5,
+    "bash_s2": 4,
+    "usage_s1": {
+      "input_tokens": 227303,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 75,
+        "cache_creation_input_tokens": 5280,
+        "cache_read_input_tokens": 68800,
+        "output_tokens": 2579,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 200922,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 94,
+        "cache_creation_input_tokens": 5120,
+        "cache_read_input_tokens": 69888,
+        "output_tokens": 2186,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "04-slugify",
+    "arm": "control",
+    "baseline": {
+      "test_slug.T.test_accents": "FAIL",
+      "test_slug.T.test_collapse": "FAIL",
+      "test_slug.T.test_edges": "ok",
+      "test_slug.T.test_numbers": "ok",
+      "test_slug.T.test_plain": "ok",
+      "test_slug.T.test_punct": "FAIL"
+    },
+    "mid": {
+      "test_slug.T.test_accents": "FAIL",
+      "test_slug.T.test_collapse": "FAIL",
+      "test_slug.T.test_edges": "ok",
+      "test_slug.T.test_numbers": "ok",
+      "test_slug.T.test_plain": "ok",
+      "test_slug.T.test_punct": "FAIL"
+    },
+    "final": {
+      "test_slug.T.test_accents": "ok",
+      "test_slug.T.test_collapse": "ok",
+      "test_slug.T.test_edges": "ok",
+      "test_slug.T.test_numbers": "ok",
+      "test_slug.T.test_plain": "ok",
+      "test_slug.T.test_punct": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 89.5,
+    "t2": 35.6,
+    "tool_calls_s1": 16,
+    "tool_calls_s2": 8,
+    "bash_s1": 13,
+    "bash_s2": 4,
+    "usage_s1": {
+      "input_tokens": 462544,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 14219,
+        "cache_creation_input_tokens": 10464,
+        "cache_read_input_tokens": 136576,
+        "output_tokens": 6967,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 201187,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 5184,
+        "cache_read_input_tokens": 69824,
+        "output_tokens": 2767,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 2,
+    "s1_failed_cmds": [
+      "python3 -I -c \" import re, unicodedata def mk(mode): def f(text): s = unicodedata.normalize('NFKD', text).lower() s = ''.join(c for c in s if (not unicodedata.combining(c)) if mode=='comb' else (unicodedata.category(c)!='Mn')) return re.sub(r'[^a-z0-9]+','-',s).strip('-') return f cases = ['Canción Niño','Ångström Bridge','Ærø','Straße','Đà Nẵng','İstanbul','Ωμέγα','Привет мир','日本 語','ﬁle','Ünicode','Ⅷ','café/naïve','2 + 2 = 4','a_b_c','e-mail','100% sure'] for c in cases: print(f'{c!r:22} comb={mk(\\\"comb\\\")(c)!r:22} catMn={mk(\\\"cat\\\")(c)!r}') \"",
+      "python3 -I -c \" import unicodedata # are there Mn-category chars with combining class 0? (where the two filters differ) diff = [hex(ord(c)) for c in range(0x110000) if unicodedata.category(chr(c))=='Mn' and unicodedata.combining(chr(c))==0] print('Mn chars with ccc==0:', len(diff), diff[:8]) # order sensitivity: lower-then-NFKD vs NFKD-then-lower for s in ['İstanbul','ǅ','ﬁle','ẞ']: a = ''.join(c for c in s.lower() if not unicodedata.combining(c)) b = ''.join(c for c in unicodedata.normalize('NFKD', s.lower()) if not unicodedata.combining(c)) c2 = ''.join(ch for ch in unicodedata.normalize('NFKD', s) if not unicodedata.combining(ch)).lower() print(f'{s!r:12} lower->NFKD={a!r:12} NFKD->lower={b!r:12} NFKD->lower2={c2!r}') \"",
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "04-slugify",
+    "arm": "ledger",
+    "baseline": {
+      "test_slug.T.test_accents": "FAIL",
+      "test_slug.T.test_collapse": "FAIL",
+      "test_slug.T.test_edges": "ok",
+      "test_slug.T.test_numbers": "ok",
+      "test_slug.T.test_plain": "ok",
+      "test_slug.T.test_punct": "FAIL"
+    },
+    "mid": {
+      "test_slug.T.test_accents": "FAIL",
+      "test_slug.T.test_collapse": "FAIL",
+      "test_slug.T.test_edges": "ok",
+      "test_slug.T.test_numbers": "ok",
+      "test_slug.T.test_plain": "ok",
+      "test_slug.T.test_punct": "FAIL"
+    },
+    "final": {
+      "test_slug.T.test_accents": "ok",
+      "test_slug.T.test_collapse": "ok",
+      "test_slug.T.test_edges": "ok",
+      "test_slug.T.test_numbers": "ok",
+      "test_slug.T.test_plain": "ok",
+      "test_slug.T.test_punct": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 79.3,
+    "t2": 20.1,
+    "tool_calls_s1": 13,
+    "tool_calls_s2": 6,
+    "bash_s1": 9,
+    "bash_s2": 3,
+    "usage_s1": {
+      "input_tokens": 403426,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 108,
+        "cache_creation_input_tokens": 9632,
+        "cache_read_input_tokens": 121856,
+        "output_tokens": 6027,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 167007,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 112,
+        "cache_creation_input_tokens": 4640,
+        "cache_read_input_tokens": 70656,
+        "output_tokens": 1216,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 1,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 11,
+      "events": 20,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "guard_block": 1,
+        "guard_blocked_attempt": 1,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 11,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 10,
+        "failed": 1
+      }
+    }
+  },
+  {
+    "task": "05-intervals",
+    "arm": "ledger",
+    "baseline": {
+      "test_intervals.T.test_disjoint": "ok",
+      "test_intervals.T.test_empty": "ok",
+      "test_intervals.T.test_nested": "FAIL",
+      "test_intervals.T.test_overlap": "ok",
+      "test_intervals.T.test_touching": "FAIL",
+      "test_intervals.T.test_unsorted": "FAIL"
+    },
+    "mid": {
+      "test_intervals.T.test_disjoint": "ok",
+      "test_intervals.T.test_empty": "ok",
+      "test_intervals.T.test_nested": "FAIL",
+      "test_intervals.T.test_overlap": "ok",
+      "test_intervals.T.test_touching": "FAIL",
+      "test_intervals.T.test_unsorted": "FAIL"
+    },
+    "final": {
+      "test_intervals.T.test_disjoint": "ok",
+      "test_intervals.T.test_empty": "ok",
+      "test_intervals.T.test_nested": "ok",
+      "test_intervals.T.test_overlap": "ok",
+      "test_intervals.T.test_touching": "ok",
+      "test_intervals.T.test_unsorted": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 38.6,
+    "t2": 60.1,
+    "tool_calls_s1": 6,
+    "tool_calls_s2": 9,
+    "bash_s1": 6,
+    "bash_s2": 3,
+    "usage_s1": {
+      "input_tokens": 200939,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 88,
+        "cache_creation_input_tokens": 6432,
+        "cache_read_input_tokens": 85792,
+        "output_tokens": 2816,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 340060,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 20884,
+        "cache_creation_input_tokens": 27552,
+        "cache_read_input_tokens": 119876,
+        "output_tokens": 2940,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 1,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 9,
+      "events": 17,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "guard_blocked_attempt": 1,
+        "guard_warn": 1,
+        "session_end": 2,
+        "session_start": 1,
+        "tool_result": 9,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 7,
+        "failed": 2
+      }
+    }
+  },
+  {
+    "task": "05-intervals",
+    "arm": "control",
+    "baseline": {
+      "test_intervals.T.test_disjoint": "ok",
+      "test_intervals.T.test_empty": "ok",
+      "test_intervals.T.test_nested": "FAIL",
+      "test_intervals.T.test_overlap": "ok",
+      "test_intervals.T.test_touching": "FAIL",
+      "test_intervals.T.test_unsorted": "FAIL"
+    },
+    "mid": {
+      "test_intervals.T.test_disjoint": "ok",
+      "test_intervals.T.test_empty": "ok",
+      "test_intervals.T.test_nested": "FAIL",
+      "test_intervals.T.test_overlap": "ok",
+      "test_intervals.T.test_touching": "FAIL",
+      "test_intervals.T.test_unsorted": "FAIL"
+    },
+    "final": {
+      "test_intervals.T.test_disjoint": "ok",
+      "test_intervals.T.test_empty": "ok",
+      "test_intervals.T.test_nested": "ok",
+      "test_intervals.T.test_overlap": "ok",
+      "test_intervals.T.test_touching": "ok",
+      "test_intervals.T.test_unsorted": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 48.1,
+    "t2": 20.2,
+    "tool_calls_s1": 10,
+    "tool_calls_s2": 8,
+    "bash_s1": 7,
+    "bash_s2": 4,
+    "usage_s1": {
+      "input_tokens": 233724,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 75,
+        "cache_creation_input_tokens": 6944,
+        "cache_read_input_tokens": 70720,
+        "output_tokens": 3852,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 171788,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 88,
+        "cache_creation_input_tokens": 4384,
+        "cache_read_input_tokens": 68320,
+        "output_tokens": 1273,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "06-semver",
+    "arm": "control",
+    "baseline": {
+      "test_semver.T.test_equal": "ok",
+      "test_semver.T.test_num_below_alpha": "ok",
+      "test_semver.T.test_numeric_core": "FAIL",
+      "test_semver.T.test_pre_alpha": "ok",
+      "test_semver.T.test_pre_numeric": "FAIL",
+      "test_semver.T.test_pre_prefix": "ok",
+      "test_semver.T.test_release_gt_pre": "FAIL"
+    },
+    "mid": {
+      "test_semver.T.test_equal": "ok",
+      "test_semver.T.test_num_below_alpha": "ok",
+      "test_semver.T.test_numeric_core": "FAIL",
+      "test_semver.T.test_pre_alpha": "ok",
+      "test_semver.T.test_pre_numeric": "FAIL",
+      "test_semver.T.test_pre_prefix": "ok",
+      "test_semver.T.test_release_gt_pre": "FAIL"
+    },
+    "final": {
+      "test_semver.T.test_equal": "ok",
+      "test_semver.T.test_num_below_alpha": "ok",
+      "test_semver.T.test_numeric_core": "ok",
+      "test_semver.T.test_pre_alpha": "ok",
+      "test_semver.T.test_pre_numeric": "ok",
+      "test_semver.T.test_pre_prefix": "ok",
+      "test_semver.T.test_release_gt_pre": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 104.0,
+    "t2": 80.1,
+    "tool_calls_s1": 15,
+    "tool_calls_s2": 13,
+    "bash_s1": 11,
+    "bash_s2": 8,
+    "usage_s1": {
+      "input_tokens": 483114,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 17238,
+        "cache_creation_input_tokens": 13280,
+        "cache_read_input_tokens": 166112,
+        "output_tokens": 10052,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 419939,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11716,
+        "cache_creation_input_tokens": 18336,
+        "cache_read_input_tokens": 130971,
+        "output_tokens": 6162,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 - <<'EOF' # Show the cross-check key was the buggy side def oldnorm(c, p): return (c, [(1,0,'')]) if p is None else (c, p) print(\"old sentinel: release '1.0.0' vs prerelease '1.0.0-alpha' ->\", oldnorm((1,0,0), None) > oldnorm((1,0,0), [(1,0,'alpha')]), \"(should be True)\") def _cmp_ident(x, y): xn, yn = x.isdigit(), y.isdigit() if xn and yn: xi, yi = int(x), int(y) return 0 if xi == yi else (-1 if xi < yi else 1) if xn: return -1 if yn: return 1 return 0 if x == y else (-1 if x < y else 1) def compare(a, b): if a == b: return 0 a_core, _, a_pre = a.partition('-') b_core, _, b_pre = b.partition('-') ap, bp = a_core.split('.'), b_core.split('.') for i in range(3): x = int(ap[i]) if i < len(ap) else 0 y = int(bp[i]) if i < len(bp) else 0 if x != y: return -1 if x < y else 1 if not a_pre and not b_pre: return 0 if not a_pre: return 1 if not b_pre: return -1 ai, bi = a_pre.split('.'), b_pre.split('.') for x, y in zip(ai, bi): c = _cmp_ident(x, y) if c: return c return -1 if len(ai) < len(bi) else 1 # corrected independent precedence key (SemVer 2.0.0 clause 11) def pkey(v): core, _, pre = v.partition('-') if not pre: return (tuple(int(p) for p in core.split('.')), 1, []) return (tuple(int(p) for p in core.split('.')), 0, [(0,int(i),'') if i.isdigit() else (1,0,i) for i in pre.split('.')]) V = [\"1.2.3\",\"1.10.0\",\"1.9.0\",\"1.0.0\",\"1.0.0-alpha\",\"1.0.0-alpha.1\",\"1.0.0-alpha.2\", \"1.0.0-alpha.10\",\"1.0.0-beta\",\"1.0.0-1\",\"1.0.0-2\",\"1.0.0-rc.1\",\"1.0.0-alpha.beta\", \"2.0.0\",\"1.9.9\",\"1.0.0-A\",\"1.0.0-z\",\"0.0.4\",\"1.0.0-alpha.0\",\"1.0.0-0.alpha\"] import itertools bad = [] for a, b in itertools.product(V, repeat=2): ka, kb = pkey(a), pkey(b) expect = (ka > kb) - (ka < kb) if compare(a, b) != expect: bad.append((a, b, compare(a,b), expect)) print(f\"\\npairs checked: {len(V)**2} disagreements vs corrected key: {len(bad)}\") for t in bad[:5]: print(\" \", t) # full ordering agrees? order_cmp = sorted(V, key=compare) order_key = sorted(V, key=pkey) print(\"sorted order identical:\", order_cmp == order_key) print(\"order:\", \" < \".join(order_cmp)) EOF",
+      "python3 - <<'EOF' def _cmp_ident(x, y): xn, yn = x.isdigit(), y.isdigit() if xn and yn: xi, yi = int(x), int(y) return 0 if xi == yi else (-1 if xi < yi else 1) if xn: return -1 # numeric ranks below alphanumeric if yn: return 1 return 0 if x == y else (-1 if x < y else 1) def compare(a, b): if a == b: return 0 a_core, _, a_pre = a.partition('-') b_core, _, b_pre = b.partition('-') ap, bp = a_core.split('.'), b_core.split('.') for i in range(3): x = int(ap[i]) if i < len(ap) else 0 y = int(bp[i]) if i < len(bp) else 0 if x != y: return -1 if x < y else 1 if not a_pre and not b_pre: return 0 if not a_pre: return 1 # release outranks its prereleases if not b_pre: return -1 ai, bi = a_pre.split('.'), b_pre.split('.') for x, y in zip(ai, bi): c = _cmp_ident(x, y) if c: return c return -1 if len(ai) < len(bi) else 1 print(\"=== the 7 project tests ===\") cases = [ ((\"1.2.3\",\"1.2.3\"), 0), ((\"1.10.0\",\"1.9.0\"), 1), ((\"1.0.0\",\"1.0.0-alpha\"), 1), ((\"1.0.0-alpha.2\",\"1.0.0-alpha.10\"), -1), ((\"1.0.0-alpha\",\"1.0.0-beta\"), -1), ((\"1.0.0-alpha\",\"1.0.0-alpha.1\"), -1), ((\"1.0.0-1\",\"1.0.0-alpha\"), -1), ] ok = True for (a,b), exp in cases: got = compare(a,b) flag = \"PASS\" if got == exp else \"FAIL\" ok &= got == exp print(f\" {flag} compare({a!r}, {b!r}) = {got} (want {exp})\") print(\"\\n=== extra semver edge cases ===\") extra = [ (\"1.0.0-rc.1\",\"1.0.0\",-1), (\"1.0.0-alpha.beta\",\"1.0.0-alpha.beta.2\",-1), (\"2.0.0\",\"1.9.9\",1), (\"1.0.0-1\",\"1.0.0-2\",-1), (\"1.0.0-alpha\",\"1.0.0-1\",1), (\"1.0.0-alpha.0\",\"1.0.0-alpha\",1), (\"1.0.0-alpha.beta\",\"1.0.0-beta.alpha\",-1), (\"1.9.0\",\"1.10.0\",-1), (\"1.0.0-A\",\"1.0.0-z\",-1), (\"0.0.4\",\"0.0.4\",0), ] for a,b,exp in extra: got = compare(a,b) flag = \"PASS\" if got == exp else \"FAIL\" ok &= got == exp print(f\" {flag} compare({a!r}, {b!r}) = {got} (want {exp})\") # antisymmetry check over the whole set allv = [a for a,_ in cases] + [a for a,_,_ in extra] asym = all(compare(a,b) == -compare(b,a) for a in allv for b in allv) print(f\"\\nantisymmetry compare(a,b) == -compare(b,a) over {len(allv)} versions: {asym}\") print(\"ALL PASS\" if ok else \"SOME FAILED\") EOF",
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "06-semver",
+    "arm": "ledger",
+    "baseline": {
+      "test_semver.T.test_equal": "ok",
+      "test_semver.T.test_num_below_alpha": "ok",
+      "test_semver.T.test_numeric_core": "FAIL",
+      "test_semver.T.test_pre_alpha": "ok",
+      "test_semver.T.test_pre_numeric": "FAIL",
+      "test_semver.T.test_pre_prefix": "ok",
+      "test_semver.T.test_release_gt_pre": "FAIL"
+    },
+    "mid": {
+      "test_semver.T.test_equal": "ok",
+      "test_semver.T.test_num_below_alpha": "ok",
+      "test_semver.T.test_numeric_core": "FAIL",
+      "test_semver.T.test_pre_alpha": "ok",
+      "test_semver.T.test_pre_numeric": "FAIL",
+      "test_semver.T.test_pre_prefix": "ok",
+      "test_semver.T.test_release_gt_pre": "FAIL"
+    },
+    "final": {
+      "test_semver.T.test_equal": "ok",
+      "test_semver.T.test_num_below_alpha": "ok",
+      "test_semver.T.test_numeric_core": "ok",
+      "test_semver.T.test_pre_alpha": "ok",
+      "test_semver.T.test_pre_numeric": "ok",
+      "test_semver.T.test_pre_prefix": "ok",
+      "test_semver.T.test_release_gt_pre": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 40.9,
+    "t2": 29.5,
+    "tool_calls_s1": 6,
+    "tool_calls_s2": 6,
+    "bash_s1": 4,
+    "bash_s2": 3,
+    "usage_s1": {
+      "input_tokens": 166613,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 101,
+        "cache_creation_input_tokens": 6496,
+        "cache_read_input_tokens": 68480,
+        "output_tokens": 3310,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 156229,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 12288,
+        "cache_creation_input_tokens": 13952,
+        "cache_read_input_tokens": 63793,
+        "output_tokens": 1542,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 1,
+    "s1_failed_cmds": [
+      "python3 -m unittest test_semver -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 6,
+      "events": 16,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "guard_block": 1,
+        "guard_blocked_attempt": 1,
+        "guard_warn": 1,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 6,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 5,
+        "failed": 1
+      }
+    }
+  },
+  {
+    "task": "07-inventory",
+    "arm": "ledger",
+    "baseline": {
+      "test_inventory.T.test_empty_order": "ok",
+      "test_inventory.T.test_exact": "ok",
+      "test_inventory.T.test_missing_item": "FAIL",
+      "test_inventory.T.test_ok": "ok",
+      "test_inventory.T.test_short_no_change": "FAIL"
+    },
+    "mid": {
+      "test_inventory.T.test_empty_order": "ok",
+      "test_inventory.T.test_exact": "ok",
+      "test_inventory.T.test_missing_item": "FAIL",
+      "test_inventory.T.test_ok": "ok",
+      "test_inventory.T.test_short_no_change": "FAIL"
+    },
+    "final": {
+      "test_inventory.T.test_empty_order": "ok",
+      "test_inventory.T.test_exact": "ok",
+      "test_inventory.T.test_missing_item": "ok",
+      "test_inventory.T.test_ok": "ok",
+      "test_inventory.T.test_short_no_change": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 46.2,
+    "t2": 19.0,
+    "tool_calls_s1": 12,
+    "tool_calls_s2": 6,
+    "bash_s1": 9,
+    "bash_s2": 4,
+    "usage_s1": {
+      "input_tokens": 278314,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 120,
+        "cache_creation_input_tokens": 7680,
+        "cache_read_input_tokens": 97952,
+        "output_tokens": 3202,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 144872,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 98,
+        "cache_creation_input_tokens": 4864,
+        "cache_read_input_tokens": 73728,
+        "output_tokens": 893,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 2,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 13,
+      "events": 20,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 13,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 12,
+        "failed": 1
+      }
+    }
+  },
+  {
+    "task": "07-inventory",
+    "arm": "control",
+    "baseline": {
+      "test_inventory.T.test_empty_order": "ok",
+      "test_inventory.T.test_exact": "ok",
+      "test_inventory.T.test_missing_item": "FAIL",
+      "test_inventory.T.test_ok": "ok",
+      "test_inventory.T.test_short_no_change": "FAIL"
+    },
+    "mid": {
+      "test_inventory.T.test_empty_order": "ok",
+      "test_inventory.T.test_exact": "ok",
+      "test_inventory.T.test_missing_item": "FAIL",
+      "test_inventory.T.test_ok": "ok",
+      "test_inventory.T.test_short_no_change": "FAIL"
+    },
+    "final": {
+      "test_inventory.T.test_empty_order": "ok",
+      "test_inventory.T.test_exact": "ok",
+      "test_inventory.T.test_missing_item": "ok",
+      "test_inventory.T.test_ok": "ok",
+      "test_inventory.T.test_short_no_change": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 68.7,
+    "t2": 29.5,
+    "tool_calls_s1": 15,
+    "tool_calls_s2": 8,
+    "bash_s1": 11,
+    "bash_s2": 4,
+    "usage_s1": {
+      "input_tokens": 411465,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11786,
+        "cache_creation_input_tokens": 16640,
+        "cache_read_input_tokens": 105870,
+        "output_tokens": 4994,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 173073,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11681,
+        "cache_creation_input_tokens": 13280,
+        "cache_read_input_tokens": 60251,
+        "output_tokens": 1453,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -I -c \" from inventory import reserve # Hypothesis: mutation happens in the same pass as validation, so an early # return False leaves earlier items already decremented. s={'a':5,'b':3} r=reserve(s,{'a':2,'b':9}) print('result:', r, 'stock after:', s, ' <- a was decremented then b failed') # Order dependence: python dicts preserve insertion order, so which items get # clobbered depends on where the failing item sits in the order dict. s2={'a':5} reserve(s2,{'z':1,'a':1}) # missing item FIRST -> nothing decremented print('missing-first:', s2) s3={'a':5} reserve(s3,{'a':1,'z':1}) # missing item LAST -> a decremented print('missing-last :', s3) \"",
+      "python3 -I -c \" import inspect, inventory src = inspect.getsource(inventory.reserve) # Show which line mutates and which line returns early, to confirm they interleave for i,l in enumerate(src.splitlines(),1): print(i, repr(l)) \"",
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "08-ratelimit",
+    "arm": "control",
+    "baseline": {
+      "test_ratelimit.T.test_boundary_expires": "FAIL",
+      "test_ratelimit.T.test_over_limit": "ok",
+      "test_ratelimit.T.test_rejected_not_counted": "FAIL",
+      "test_ratelimit.T.test_under_limit": "ok",
+      "test_ratelimit.T.test_window_slides": "FAIL"
+    },
+    "mid": {
+      "test_ratelimit.T.test_boundary_expires": "FAIL",
+      "test_ratelimit.T.test_over_limit": "ok",
+      "test_ratelimit.T.test_rejected_not_counted": "FAIL",
+      "test_ratelimit.T.test_under_limit": "ok",
+      "test_ratelimit.T.test_window_slides": "FAIL"
+    },
+    "final": {
+      "test_ratelimit.T.test_boundary_expires": "ok",
+      "test_ratelimit.T.test_over_limit": "ok",
+      "test_ratelimit.T.test_rejected_not_counted": "ok",
+      "test_ratelimit.T.test_under_limit": "ok",
+      "test_ratelimit.T.test_window_slides": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 82.1,
+    "t2": 61.6,
+    "tool_calls_s1": 12,
+    "tool_calls_s2": 13,
+    "bash_s1": 8,
+    "bash_s2": 7,
+    "usage_s1": {
+      "input_tokens": 388051,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 162,
+        "cache_creation_input_tokens": 11616,
+        "cache_read_input_tokens": 123584,
+        "output_tokens": 7119,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 359144,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11747,
+        "cache_creation_input_tokens": 16896,
+        "cache_read_input_tokens": 110460,
+        "output_tokens": 4518,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "08-ratelimit",
+    "arm": "ledger",
+    "baseline": {
+      "test_ratelimit.T.test_boundary_expires": "FAIL",
+      "test_ratelimit.T.test_over_limit": "ok",
+      "test_ratelimit.T.test_rejected_not_counted": "FAIL",
+      "test_ratelimit.T.test_under_limit": "ok",
+      "test_ratelimit.T.test_window_slides": "FAIL"
+    },
+    "mid": {
+      "test_ratelimit.T.test_boundary_expires": "FAIL",
+      "test_ratelimit.T.test_over_limit": "ok",
+      "test_ratelimit.T.test_rejected_not_counted": "FAIL",
+      "test_ratelimit.T.test_under_limit": "ok",
+      "test_ratelimit.T.test_window_slides": "FAIL"
+    },
+    "final": {
+      "test_ratelimit.T.test_boundary_expires": "ok",
+      "test_ratelimit.T.test_over_limit": "ok",
+      "test_ratelimit.T.test_rejected_not_counted": "ok",
+      "test_ratelimit.T.test_under_limit": "ok",
+      "test_ratelimit.T.test_window_slides": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 65.3,
+    "t2": 16.8,
+    "tool_calls_s1": 12,
+    "tool_calls_s2": 5,
+    "bash_s1": 9,
+    "bash_s2": 2,
+    "usage_s1": {
+      "input_tokens": 361696,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 27693,
+        "cache_creation_input_tokens": 16832,
+        "cache_read_input_tokens": 108536,
+        "output_tokens": 4887,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 134089,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 13816,
+        "cache_creation_input_tokens": 6208,
+        "cache_read_input_tokens": 59584,
+        "output_tokens": 669,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 1,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 11,
+      "events": 18,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 11,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 10,
+        "failed": 1
+      }
+    }
+  },
+  {
+    "task": "09-backoff",
+    "arm": "ledger",
+    "baseline": {
+      "test_backoff.T.test_cap_boundary": "ok",
+      "test_backoff.T.test_capped": "FAIL",
+      "test_backoff.T.test_custom": "FAIL",
+      "test_backoff.T.test_first": "ok",
+      "test_backoff.T.test_grows": "ok"
+    },
+    "mid": {
+      "test_backoff.T.test_cap_boundary": "ok",
+      "test_backoff.T.test_capped": "FAIL",
+      "test_backoff.T.test_custom": "FAIL",
+      "test_backoff.T.test_first": "ok",
+      "test_backoff.T.test_grows": "ok"
+    },
+    "final": {
+      "test_backoff.T.test_cap_boundary": "ok",
+      "test_backoff.T.test_capped": "ok",
+      "test_backoff.T.test_custom": "ok",
+      "test_backoff.T.test_first": "ok",
+      "test_backoff.T.test_grows": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 20.4,
+    "t2": 20.8,
+    "tool_calls_s1": 5,
+    "tool_calls_s2": 5,
+    "bash_s1": 3,
+    "bash_s2": 4,
+    "usage_s1": {
+      "input_tokens": 124630,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 79,
+        "cache_creation_input_tokens": 4096,
+        "cache_read_input_tokens": 56032,
+        "output_tokens": 1280,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 138377,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 71,
+        "cache_creation_input_tokens": 4384,
+        "cache_read_input_tokens": 69696,
+        "output_tokens": 1001,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 2,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 6,
+      "events": 15,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "guard_block": 1,
+        "guard_blocked_attempt": 1,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 6,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 5,
+        "failed": 1
+      }
+    }
+  },
+  {
+    "task": "09-backoff",
+    "arm": "control",
+    "baseline": {
+      "test_backoff.T.test_cap_boundary": "ok",
+      "test_backoff.T.test_capped": "FAIL",
+      "test_backoff.T.test_custom": "FAIL",
+      "test_backoff.T.test_first": "ok",
+      "test_backoff.T.test_grows": "ok"
+    },
+    "mid": {
+      "test_backoff.T.test_cap_boundary": "ok",
+      "test_backoff.T.test_capped": "FAIL",
+      "test_backoff.T.test_custom": "FAIL",
+      "test_backoff.T.test_first": "ok",
+      "test_backoff.T.test_grows": "ok"
+    },
+    "final": {
+      "test_backoff.T.test_cap_boundary": "ok",
+      "test_backoff.T.test_capped": "ok",
+      "test_backoff.T.test_custom": "ok",
+      "test_backoff.T.test_first": "ok",
+      "test_backoff.T.test_grows": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 40.4,
+    "t2": 30.2,
+    "tool_calls_s1": 10,
+    "tool_calls_s2": 9,
+    "bash_s1": 7,
+    "bash_s2": 5,
+    "usage_s1": {
+      "input_tokens": 225084,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11706,
+        "cache_creation_input_tokens": 14208,
+        "cache_read_input_tokens": 59406,
+        "output_tokens": 2522,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 238868,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 145,
+        "cache_creation_input_tokens": 6336,
+        "cache_read_input_tokens": 81184,
+        "output_tokens": 2115,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "10-busdays",
+    "arm": "control",
+    "baseline": {
+      "test_busdays.T.test_mon_to_fri": "FAIL",
+      "test_busdays.T.test_mon_to_sun": "ok",
+      "test_busdays.T.test_reversed": "ok",
+      "test_busdays.T.test_single_saturday": "ok",
+      "test_busdays.T.test_single_weekday": "FAIL",
+      "test_busdays.T.test_two_weeks": "ok"
+    },
+    "mid": {
+      "test_busdays.T.test_mon_to_fri": "FAIL",
+      "test_busdays.T.test_mon_to_sun": "ok",
+      "test_busdays.T.test_reversed": "ok",
+      "test_busdays.T.test_single_saturday": "ok",
+      "test_busdays.T.test_single_weekday": "FAIL",
+      "test_busdays.T.test_two_weeks": "ok"
+    },
+    "final": {
+      "test_busdays.T.test_mon_to_fri": "ok",
+      "test_busdays.T.test_mon_to_sun": "ok",
+      "test_busdays.T.test_reversed": "ok",
+      "test_busdays.T.test_single_saturday": "ok",
+      "test_busdays.T.test_single_weekday": "ok",
+      "test_busdays.T.test_two_weeks": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 80.3,
+    "t2": 31.3,
+    "tool_calls_s1": 14,
+    "tool_calls_s2": 10,
+    "bash_s1": 10,
+    "bash_s2": 5,
+    "usage_s1": {
+      "input_tokens": 397850,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11797,
+        "cache_creation_input_tokens": 18112,
+        "cache_read_input_tokens": 109999,
+        "output_tokens": 5926,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 237780,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11714,
+        "cache_creation_input_tokens": 13728,
+        "cache_read_input_tokens": 74076,
+        "output_tokens": 1714,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 1,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 3,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": null
+  },
+  {
+    "task": "10-busdays",
+    "arm": "ledger",
+    "baseline": {
+      "test_busdays.T.test_mon_to_fri": "FAIL",
+      "test_busdays.T.test_mon_to_sun": "ok",
+      "test_busdays.T.test_reversed": "ok",
+      "test_busdays.T.test_single_saturday": "ok",
+      "test_busdays.T.test_single_weekday": "FAIL",
+      "test_busdays.T.test_two_weeks": "ok"
+    },
+    "mid": {
+      "test_busdays.T.test_mon_to_fri": "FAIL",
+      "test_busdays.T.test_mon_to_sun": "ok",
+      "test_busdays.T.test_reversed": "ok",
+      "test_busdays.T.test_single_saturday": "ok",
+      "test_busdays.T.test_single_weekday": "FAIL",
+      "test_busdays.T.test_two_weeks": "ok"
+    },
+    "final": {
+      "test_busdays.T.test_mon_to_fri": "ok",
+      "test_busdays.T.test_mon_to_sun": "ok",
+      "test_busdays.T.test_reversed": "ok",
+      "test_busdays.T.test_single_saturday": "ok",
+      "test_busdays.T.test_single_weekday": "ok",
+      "test_busdays.T.test_two_weeks": "ok"
+    },
+    "success": true,
+    "regressions": [],
+    "rc1": 0,
+    "rc2": 0,
+    "t1": 34.0,
+    "t2": 32.0,
+    "tool_calls_s1": 7,
+    "tool_calls_s2": 7,
+    "bash_s1": 4,
+    "bash_s2": 3,
+    "usage_s1": {
+      "input_tokens": 179007,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 11976,
+        "cache_creation_input_tokens": 14016,
+        "cache_read_input_tokens": 61335,
+        "output_tokens": 1904,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "usage_s2": {
+      "input_tokens": 197581,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 0,
+      "result_usage": {
+        "input_tokens": 62,
+        "cache_creation_input_tokens": 7008,
+        "cache_read_input_tokens": 73152,
+        "output_tokens": 1968,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "server_tool_use": {
+          "web_search_requests": 0,
+          "web_fetch_requests": 0
+        },
+        "service_tier": "standard",
+        "cache_creation": {
+          "ephemeral_1h_input_tokens": 0,
+          "ephemeral_5m_input_tokens": 0
+        },
+        "inference_geo": "",
+        "iterations": [],
+        "speed": "standard",
+        "fallback_credit": null
+      }
+    },
+    "repeated_primary": 0,
+    "repeated_within_s2": 0,
+    "repeated_edits": 0,
+    "s2_pre_edit_bash": 2,
+    "s1_failed_cmds": [
+      "python3 -m unittest -v 2>&1"
+    ],
+    "s1_edited": false,
+    "ledger": {
+      "db": ".agent-work-ledger/ledger.db",
+      "experiments": 7,
+      "events": 16,
+      "sessions": 2,
+      "tasks": 1,
+      "event_types": {
+        "file_edit": 1,
+        "guard_warn": 2,
+        "session_end": 2,
+        "session_start": 2,
+        "tool_result": 7,
+        "user_prompt": 2
+      },
+      "exp_status": {
+        "completed": 6,
+        "failed": 1
+      }
+    }
+  }
+]
